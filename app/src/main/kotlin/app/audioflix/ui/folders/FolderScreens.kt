@@ -40,6 +40,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -231,6 +232,8 @@ class FolderViewModel(
 
   fun stream(item: CatalogItem) = adder.stream(item)
 
+  fun addToLibrary(item: CatalogItem) = adder.addToLibrary(item)
+
   fun download(item: CatalogItem) = adder.download(item)
 }
 
@@ -272,6 +275,7 @@ fun FolderScreen(
           folder = s.folder,
           library = library,
           onAdd = { adding = it },
+          onStream = { viewModel.stream(it.item) },
           onOpenFolder = onOpenFolder,
           onOpenItem = onOpenItem,
         )
@@ -286,6 +290,10 @@ fun FolderScreen(
       onStream = {
         adding = null
         viewModel.stream(choice.item)
+      },
+      onAddToLibrary = {
+        adding = null
+        viewModel.addToLibrary(choice.item)
       },
       onDownload = {
         adding = null
@@ -302,9 +310,11 @@ private fun FolderContent(
   folder: RemoteFolder,
   library: Map<String, LibraryItemWithTracks>,
   onAdd: (AddChoice) -> Unit,
+  onStream: (AddChoice) -> Unit,
   onOpenFolder: (String) -> Unit,
   onOpenItem: (String) -> Unit,
 ) {
+  val streamVerb = if (provider.isLocal) "Play" else "Stream"
   val folders = folder.entries.filter { it.type == RemoteEntry.Type.FOLDER }
   val files = folder.entries.filter {
     it.type == RemoteEntry.Type.FILE && (MediaInstaller.isAudioName(it.name) || MediaInstaller.isArchiveName(it.name))
@@ -321,9 +331,12 @@ private fun FolderContent(
           Text(libraryStatusLabel(selfEntry), style = MaterialTheme.typography.bodyMedium)
           Button(onClick = { onOpenItem(self.item.key) }) { Text("Open in library") }
         } else if (folders.isNotEmpty() || files.isNotEmpty()) {
-          Button(onClick = { onAdd(self) }) { Text("Add this folder to your library") }
+          Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = { onStream(self) }) { Text("$streamVerb this folder") }
+            OutlinedButton(onClick = { onAdd(self) }) { Text("More options") }
+          }
           Text(
-            "Adds everything in it, subfolders included, as one title.",
+            "Plays everything in it, subfolders included, as one title. More options adds it to your library or downloads it.",
             style = MaterialTheme.typography.bodySmall,
           )
         }
@@ -340,7 +353,10 @@ private fun FolderContent(
           typeLabel = "Folder",
           onClickLabel = "Open folder",
           onClick = { onOpenFolder(entry.id) },
-          extraAction = "Add folder to library" to { onAdd(choice) },
+          extraActions = listOf(
+            "$streamVerb folder" to { onStream(choice) },
+            "Add to library or download" to { onAdd(choice) },
+          ),
         )
       }
     }
@@ -353,9 +369,9 @@ private fun FolderContent(
           entry = entry,
           inLibrary = inLibrary,
           typeLabel = if (choice.canStream) "Audio" else "Zip file, download only",
-          onClickLabel = if (inLibrary != null) "Open in library" else "Add to library",
+          onClickLabel = if (inLibrary != null) "Open in library" else "Stream or add to library",
           onClick = { if (inLibrary != null) onOpenItem(choice.item.key) else onAdd(choice) },
-          extraAction = null,
+          extraActions = if (choice.canStream) listOf(streamVerb to { onStream(choice) }) else emptyList(),
         )
       }
     }
@@ -393,20 +409,20 @@ private fun EntryRow(
   typeLabel: String,
   onClickLabel: String,
   onClick: () -> Unit,
-  extraAction: Pair<String, () -> Unit>?,
+  extraActions: List<Pair<String, () -> Unit>>,
 ) {
   val isFolder = entry.type == RemoteEntry.Type.FOLDER
   ListItem(
     modifier = Modifier
       .clickable(onClickLabel = onClickLabel, onClick = onClick)
       .semantics {
-        if (extraAction != null && inLibrary == null) {
-          customActions = listOf(
-            CustomAccessibilityAction(extraAction.first) {
-              extraAction.second()
+        if (extraActions.isNotEmpty() && inLibrary == null) {
+          customActions = extraActions.map { (label, action) ->
+            CustomAccessibilityAction(label) {
+              action()
               true
-            },
-          )
+            }
+          }
         }
       },
     leadingContent = {
@@ -427,19 +443,24 @@ private fun EntryRow(
   HorizontalDivider()
 }
 
-/** Asks whether to stream (or, for folders on the phone, play in place) a title or download (copy) it. */
+/**
+ * Asks what to do with a title: stream it now (for folders on the phone, play it in place), add it
+ * to the library for later, or download (copy) it.
+ */
 @Composable
 fun AddToLibraryDialog(
   choice: AddChoice,
   provider: FolderProvider,
   onStream: () -> Unit,
+  onAddToLibrary: () -> Unit,
   onDownload: () -> Unit,
   onDismiss: () -> Unit,
 ) {
   val sourceName = provider.displayName
+  val local = provider.isLocal
   AlertDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Add ${choice.item.title}") },
+    title = { Text(choice.item.title) },
     text = {
       Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         choice.item.description?.let {
@@ -447,40 +468,45 @@ fun AddToLibraryDialog(
           Text(it, style = MaterialTheme.typography.bodyMedium)
           HorizontalDivider(Modifier.padding(vertical = 4.dp))
         }
-        if (provider.isLocal) {
-          if (choice.canStream) {
-            Text("Play from folder plays the files where they are, and takes no extra space. If they're moved or deleted, AudioFlix can't play them any more.")
-            Text("Copy into AudioFlix keeps a copy of its own, so the files in the folder can be moved or deleted. Zip files are unpacked.")
-            if (choice.isFolder) {
-              Text("Zip files in the folder are only included when copying.", style = MaterialTheme.typography.bodySmall)
-            }
-          } else {
-            Text("This is a zip file, so it can't be played in place. Copying it into AudioFlix unpacks it.")
+        if (!choice.canStream) {
+          Text(
+            if (local) "This is a zip file, so it can't be played in place. Copying it into AudioFlix unpacks it."
+            else "This is a zip file, so it can't be streamed. Downloading saves it to the phone and unpacks it.",
+          )
+        } else if (local) {
+          Text("Play plays the files from the folder now, without adding them to your library.")
+          Text("Add to library keeps it in your library, still playing from the folder. If the files are moved or deleted, AudioFlix can't play them any more.")
+          Text("Copy into AudioFlix keeps a copy of its own, so the files in the folder can be moved or deleted. Zip files are unpacked.")
+          if (choice.isFolder) {
+            Text("Zip files in the folder are only included when copying.", style = MaterialTheme.typography.bodySmall)
           }
-        } else if (choice.canStream) {
-          Text("Stream plays it straight from $sourceName. It needs an internet connection and takes no space on the phone.")
+        } else {
+          Text("Stream plays it now from $sourceName, without adding it to your library. It needs an internet connection and takes no space on the phone.")
+          Text("Add to library keeps it in your library to stream later.")
           Text("Download saves it to the phone so you can listen offline. Zip files are unpacked.")
           Text(
-            "Either way your listening progress is kept, and a streamed title can be downloaded later from its page.",
+            "Your listening progress is kept either way. A streamed title can be added to your library or downloaded later from its page.",
             style = MaterialTheme.typography.bodySmall,
           )
           if (choice.isFolder) {
             Text("Zip files in the folder can't be streamed; they're only included when downloading.", style = MaterialTheme.typography.bodySmall)
           }
-        } else {
-          Text("This is a zip file, so it can't be streamed. Downloading saves it to the phone and unpacks it.")
         }
       }
     },
     confirmButton = {
-      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+      Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        val downloadLabel = if (local) "Copy into AudioFlix" else "Download"
         if (choice.canStream) {
-          OutlinedButton(onClick = onStream) { Text(if (provider.isLocal) "Play from folder" else "Stream") }
+          Button(onClick = onStream) { Text(if (local) "Play" else "Stream") }
+          OutlinedButton(onClick = onAddToLibrary) { Text("Add to library") }
+          OutlinedButton(onClick = onDownload) { Text(downloadLabel) }
+        } else {
+          Button(onClick = onDownload) { Text(downloadLabel) }
         }
-        Button(onClick = onDownload) { Text(if (provider.isLocal) "Copy into AudioFlix" else "Download") }
+        TextButton(onClick = onDismiss) { Text("Cancel") }
       }
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
   )
 }
 

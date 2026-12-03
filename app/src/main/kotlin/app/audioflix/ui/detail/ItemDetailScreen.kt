@@ -150,6 +150,12 @@ class ItemDetailViewModel(private val container: AppContainer, val itemKey: Stri
   /** Stops or removes the download but keeps the item, which goes back to streaming. */
   fun removeDownload() = viewModelScope.launch { container.library.removeDownload(itemKey) }
 
+  /** Keeps a title that was only streamed in the library. */
+  fun addToLibrary(onMessage: (String) -> Unit) = viewModelScope.launch {
+    container.library.addToLibrary(itemKey)
+    entry.value?.item?.title?.let { onMessage("Added $it to your library") }
+  }
+
   fun setFinished(finished: Boolean) = viewModelScope.launch { container.library.setFinished(itemKey, finished) }
 
   fun setTrackCompleted(index: Int, completed: Boolean) =
@@ -362,6 +368,8 @@ private enum class Confirm(
 }
 
 private fun confirmOptions(entry: LibraryItemWithTracks): List<Confirm> {
+  // Only streamed, not in the library: there's nothing to remove.
+  if (!entry.item.inLibrary) return emptyList()
   val status = entry.item.status
   if (!entry.streamable) {
     return listOf(if (status == DownloadStatus.COMPLETED) Confirm.DELETE else Confirm.CANCEL)
@@ -447,6 +455,10 @@ private fun Header(
         }
         if (entry.tracks.isEmpty() && reload is ReloadState.Failed) {
           Button(onClick = viewModel::reloadFiles) { Text("Try again") }
+        }
+        if (!item.inLibrary) {
+          Text("Not in your library. Add it to find it there later.", style = MaterialTheme.typography.bodyMedium)
+          Button(onClick = { viewModel.addToLibrary(onMessage) }) { Text("Add to library") }
         }
         if (entry.tracks.isNotEmpty()) {
           OutlinedButton(onClick = { viewModel.download(onMessage) }) {

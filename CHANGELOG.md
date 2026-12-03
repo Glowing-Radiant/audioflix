@@ -9,6 +9,11 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+### Changed
+- Stream now plays a title straight away and opens the player, without adding it to your library. Where you left off is still remembered, so streaming it again picks up from there.
+- Adding to your library is now a choice of its own, next to Stream and Download. A title you're streaming can also be added from the player or from its page.
+- A folder's page has a button to stream the whole folder, and folders and audio files in a list have a Stream action for TalkBack.
+
 ## [0.7.1] - 2026-11-20
 
 ### Added

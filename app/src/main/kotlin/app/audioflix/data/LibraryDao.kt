@@ -11,8 +11,18 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface LibraryDao {
   @Transaction
-  @Query("SELECT * FROM library_items ORDER BY COALESCE(lastPlayedAt, addedAt) DESC")
+  @Query("SELECT * FROM library_items WHERE inLibrary = 1 ORDER BY COALESCE(lastPlayedAt, addedAt) DESC")
   fun observeAll(): Flow<List<LibraryItemWithTracks>>
+
+  /** Puts a title that was only streamed into the library. */
+  @Query("UPDATE library_items SET inLibrary = 1, addedAt = :at WHERE `key` = :key AND inLibrary = 0")
+  suspend fun addToLibrary(key: String, at: Long)
+
+  /** Streamed-only titles not played since [before], other than [keep]. */
+  @Query(
+    "SELECT * FROM library_items WHERE inLibrary = 0 AND `key` != :keep AND COALESCE(lastPlayedAt, addedAt) < :before",
+  )
+  suspend fun staleStreamOnly(keep: String, before: Long): List<LibraryItem>
 
   @Transaction
   @Query("SELECT * FROM library_items WHERE `key` = :key")

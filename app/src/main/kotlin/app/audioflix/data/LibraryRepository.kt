@@ -38,6 +38,12 @@ sealed interface StreamResult {
   data class Added(val trackCount: Int, val skippedArchives: Int) : StreamResult
   data object AlreadyInLibrary : StreamResult
 
+  /** Ready to play, without being added to the library; [skippedArchives] as for [Added]. */
+  data class Ready(val skippedArchives: Int) : StreamResult
+
+  /** It's being downloaded as a zip, so there's nothing to play until that finishes. */
+  data object NotPlayableYet : StreamResult
+
   /** Nothing here can be streamed; [archives] zips could still be downloaded. */
   data class NothingToStream(val archives: Int) : StreamResult
 }
@@ -111,13 +117,53 @@ class LibraryRepository(
    * split into their chapters, read from a few byte ranges of each file.
    */
   suspend fun addForStreaming(item: CatalogItem, provider: CatalogProvider): StreamResult {
-    if (dao.getItem(item.key) != null) return StreamResult.AlreadyInLibrary
+    dao.get(item.key)?.let { existing ->
+      if (existing.item.inLibrary) return StreamResult.AlreadyInLibrary
+      // Streamed before: it joins the library with its listening progress.
+      dao.addToLibrary(item.key, System.currentTimeMillis())
+      val count = if (existing.tracks.isEmpty()) reloadStreaming(item.key, provider) ?: 0 else existing.tracks.size
+      return StreamResult.Added(count, 0)
+    }
+    val (count, archives) = insertStreaming(item, provider, inLibrary = true) ?: return StreamResult.AlreadyInLibrary
+    return if (count == 0) StreamResult.NothingToStream(archives) else StreamResult.Added(count, archives)
+  }
+
+  /**
+   * Gets [item] ready to stream without adding it to the library: its tracks are kept (hidden from
+   * the library) so the player can resume it, and it can still be added later. A title already
+   * there, in the library or not, is used as it is.
+   */
+  suspend fun prepareStream(item: CatalogItem, provider: CatalogProvider): StreamResult {
+    forgetStaleStreams(keep = item.key)
+    dao.get(item.key)?.let { existing ->
+      if (existing.playable) return StreamResult.Ready(0)
+      if (existing.item.status != DownloadStatus.ONLINE) return StreamResult.NotPlayableYet
+      // Left without tracks: read its files again.
+      val count = reloadStreaming(item.key, provider) ?: 0
+      return if (count > 0) StreamResult.Ready(0) else StreamResult.NothingToStream(0)
+    }
+    val (count, archives) = insertStreaming(item, provider, inLibrary = false) ?: return StreamResult.Ready(0)
+    return if (count == 0) StreamResult.NothingToStream(archives) else StreamResult.Ready(archives)
+  }
+
+  /** Streamed-only titles are forgotten, progress and all, after a month without being played. */
+  private suspend fun forgetStaleStreams(keep: String) {
+    val before = System.currentTimeMillis() - STREAM_ONLY_KEEP_MS
+    dao.staleStreamOnly(keep, before).forEach { delete(it.key) }
+  }
+
+  /**
+   * Reads [item]'s files and stores it as a streamed title. Returns its track count (0 when nothing
+   * can be streamed, and then nothing is stored) and how many zips were left out, or null when
+   * it was added meanwhile.
+   */
+  private suspend fun insertStreaming(item: CatalogItem, provider: CatalogProvider, inLibrary: Boolean): Pair<Int, Int>? {
     val (tracks, archives) = streamTracks(item.key, item.remoteId, provider)
-    if (tracks.isEmpty()) return StreamResult.NothingToStream(archives)
+    if (tracks.isEmpty()) return 0 to archives
     // The title and its tracks go in together, only once every file has been looked at. Adding the
     // title first left it empty in the library while chapters were read, and for good if that was
     // interrupted.
-    if (dao.getItem(item.key) != null) return StreamResult.AlreadyInLibrary
+    if (dao.getItem(item.key) != null) return null
     dao.insertWithTracks(
       LibraryItem(
         key = item.key,
@@ -129,10 +175,11 @@ class LibraryRepository(
         status = DownloadStatus.ONLINE,
         localDir = itemDir(item.providerId, item.remoteId).path,
         addedAt = System.currentTimeMillis(),
+        inLibrary = inLibrary,
       ),
       tracks,
     )
-    return StreamResult.Added(tracks.size, archives)
+    return tracks.size to archives
   }
 
   /**
@@ -211,7 +258,9 @@ class LibraryRepository(
     withContext(Dispatchers.IO) { File(entry.item.localDir).deleteRecursively() }
   }
 
+  /** Starts the download again. A downloaded title is kept, so one only streamed joins the library. */
   suspend fun retry(key: String) {
+    dao.addToLibrary(key, System.currentTimeMillis())
     dao.setStatus(key, DownloadStatus.QUEUED)
     enqueue(key)
   }
@@ -228,6 +277,9 @@ class LibraryRepository(
     dao.delete(key)
     withContext(Dispatchers.IO) { File(item.localDir).deleteRecursively() }
   }
+
+  /** Adds a title that was only streamed to the library. */
+  suspend fun addToLibrary(key: String) = dao.addToLibrary(key, System.currentTimeMillis())
 
   suspend fun setFinished(key: String, finished: Boolean) {
     dao.setFinished(key, finished)
@@ -290,3 +342,5 @@ class LibraryRepository(
 }
 
 private const val MAX_DIR_NAME = 120
+
+private const val STREAM_ONLY_KEEP_MS = 30L * 24 * 60 * 60 * 1000

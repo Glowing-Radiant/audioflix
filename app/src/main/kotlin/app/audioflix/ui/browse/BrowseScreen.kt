@@ -186,6 +186,7 @@ fun BrowseScreen(
         choice = add.choice,
         provider = add.provider,
         onStream = { viewModel.streamPending(add) },
+        onAddToLibrary = { viewModel.addPending(add) },
         onDownload = { viewModel.downloadPending(add) },
         onDismiss = viewModel::dismissPendingAdd,
       )

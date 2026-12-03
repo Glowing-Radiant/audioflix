@@ -189,6 +189,11 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
     adders.getValue(pending.provider.id).stream(pending.choice.item)
   }
 
+  fun addPending(pending: PendingAdd) {
+    _pendingAdd.value = null
+    adders.getValue(pending.provider.id).addToLibrary(pending.choice.item)
+  }
+
   fun downloadPending(pending: PendingAdd) {
     _pendingAdd.value = null
     adders.getValue(pending.provider.id).download(pending.choice.item)

@@ -26,6 +26,7 @@ import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 data class PlayerUiState(
   val itemKey: String? = null,
@@ -72,76 +73,80 @@ class PlayerConnection(
    * position) when given.
    */
   fun play(itemKey: String, trackIndex: Int? = null) {
-    scope.launch(Dispatchers.Main) {
-      var entry = library.get(itemKey) ?: return@launch
-      if (trackIndex == null && entry.item.finished) {
-        // Listening again from the start.
-        library.setFinished(itemKey, false)
-        entry = library.get(itemKey) ?: return@launch
-      }
-      val tracks = entry.sortedTracks
-      if (tracks.isEmpty()) return@launch
-      val index = (trackIndex ?: entry.item.currentTrackIndex).coerceIn(tracks.indices)
-      val track = tracks[index]
-      var startMs = when {
-        track.completed -> 0L
-        track.durationMs > 0 && track.positionMs >= track.durationMs - 2_000 -> 0L
-        else -> track.positionMs
-      }
-      val c = controller()
-      // Resuming a title paused earlier (perhaps before the app was closed): auto-rewind goes back
-      // a little, by how long ago it was last played. Not when switching tracks mid-play.
-      val resuming = startMs > 0 && !c.isPlaying && (trackIndex == null || trackIndex == entry.item.currentTrackIndex)
-      val pausedMs = entry.item.lastPlayedAt?.let { System.currentTimeMillis() - it } ?: 0L
-      if (resuming) startMs = (startMs - settings.autoRewind.value.rewindMs(pausedMs)).coerceAtLeast(0)
+    scope.launch { playNow(itemKey, trackIndex) }
+  }
 
-      if (_state.value.itemKey == itemKey && c.mediaItemCount == tracks.size) {
-        c.seekTo(index, startMs)
-      } else {
-        val dir = File(entry.item.localDir)
-        val provider = providers[entry.item.providerId]
-        val noun = entry.trackNoun
-        val severalFiles = entry.hasSeveralFiles
-        val items = tracks.map { t ->
-          // Downloaded files play from the phone; the rest stream from the provider.
-          val local = File(dir, t.relativePath)
-          val uri = local.takeIf { it.exists() }?.toUri()
-            ?: t.remoteFileId?.let { provider.streamUrl(it) }?.toUri()
-            ?: local.toUri()
-          MediaItem.Builder()
-            .setMediaId(MediaIds.of(itemKey, t.index))
-            .setUri(uri)
-            .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
-            .apply {
-              // A chapter plays as a slice of its file; positions are then relative to the chapter.
-              if (t.isChapter) {
-                setClippingConfiguration(
-                  MediaItem.ClippingConfiguration.Builder()
-                    .setStartPositionMs(t.startMs)
-                    .setEndPositionMs(t.endMs ?: C.TIME_END_OF_SOURCE)
-                    .build(),
-                )
-              }
-            }
-            .setMediaMetadata(
-              MediaMetadata.Builder()
-                .setTitle(if (tracks.size == 1) entry.item.title else t.title)
-                .setArtist(entry.item.title)
-                .setAlbumTitle(entry.item.title)
-                .setTrackNumber(t.index + 1)
-                .setTotalTrackCount(tracks.size)
-                .setSubtitle(if (severalFiles && t.isChapter) MediaInstaller.trackTitle(t.relativePath) else null)
-                .setExtras(Bundle().apply { putString(EXTRA_TRACK_NOUN, noun) })
-                .build(),
-            )
-            .build()
-        }
-        c.setMediaItems(items, index, startMs)
-        c.prepare()
-      }
-      c.setPlaybackSpeed(settings.playbackSpeed.value)
-      c.play()
+  /** Like [play], returning once playback has started; false when there was nothing to play. */
+  suspend fun playNow(itemKey: String, trackIndex: Int? = null): Boolean = withContext(Dispatchers.Main) {
+    var entry = library.get(itemKey) ?: return@withContext false
+    if (trackIndex == null && entry.item.finished) {
+      // Listening again from the start.
+      library.setFinished(itemKey, false)
+      entry = library.get(itemKey) ?: return@withContext false
     }
+    val tracks = entry.sortedTracks
+    if (tracks.isEmpty()) return@withContext false
+    val index = (trackIndex ?: entry.item.currentTrackIndex).coerceIn(tracks.indices)
+    val track = tracks[index]
+    var startMs = when {
+      track.completed -> 0L
+      track.durationMs > 0 && track.positionMs >= track.durationMs - 2_000 -> 0L
+      else -> track.positionMs
+    }
+    val c = controller()
+    // Resuming a title paused earlier (perhaps before the app was closed): auto-rewind goes back
+    // a little, by how long ago it was last played. Not when switching tracks mid-play.
+    val resuming = startMs > 0 && !c.isPlaying && (trackIndex == null || trackIndex == entry.item.currentTrackIndex)
+    val pausedMs = entry.item.lastPlayedAt?.let { System.currentTimeMillis() - it } ?: 0L
+    if (resuming) startMs = (startMs - settings.autoRewind.value.rewindMs(pausedMs)).coerceAtLeast(0)
+
+    if (_state.value.itemKey == itemKey && c.mediaItemCount == tracks.size) {
+      c.seekTo(index, startMs)
+    } else {
+      val dir = File(entry.item.localDir)
+      val provider = providers[entry.item.providerId]
+      val noun = entry.trackNoun
+      val severalFiles = entry.hasSeveralFiles
+      val items = tracks.map { t ->
+        // Downloaded files play from the phone; the rest stream from the provider.
+        val local = File(dir, t.relativePath)
+        val uri = local.takeIf { it.exists() }?.toUri()
+          ?: t.remoteFileId?.let { provider.streamUrl(it) }?.toUri()
+          ?: local.toUri()
+        MediaItem.Builder()
+          .setMediaId(MediaIds.of(itemKey, t.index))
+          .setUri(uri)
+          .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+          .apply {
+            // A chapter plays as a slice of its file; positions are then relative to the chapter.
+            if (t.isChapter) {
+              setClippingConfiguration(
+                MediaItem.ClippingConfiguration.Builder()
+                  .setStartPositionMs(t.startMs)
+                  .setEndPositionMs(t.endMs ?: C.TIME_END_OF_SOURCE)
+                  .build(),
+              )
+            }
+          }
+          .setMediaMetadata(
+            MediaMetadata.Builder()
+              .setTitle(if (tracks.size == 1) entry.item.title else t.title)
+              .setArtist(entry.item.title)
+              .setAlbumTitle(entry.item.title)
+              .setTrackNumber(t.index + 1)
+              .setTotalTrackCount(tracks.size)
+              .setSubtitle(if (severalFiles && t.isChapter) MediaInstaller.trackTitle(t.relativePath) else null)
+              .setExtras(Bundle().apply { putString(EXTRA_TRACK_NOUN, noun) })
+              .build(),
+          )
+          .build()
+      }
+      c.setMediaItems(items, index, startMs)
+      c.prepare()
+    }
+    c.setPlaybackSpeed(settings.playbackSpeed.value)
+    c.play()
+    true
   }
 
   fun togglePlayPause() = withController { if (it.isPlaying) it.pause() else it.play() }

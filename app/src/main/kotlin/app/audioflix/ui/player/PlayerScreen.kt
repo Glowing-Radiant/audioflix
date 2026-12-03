@@ -38,6 +38,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +55,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.container
+import app.audioflix.ui.LocalSnackbar
+import kotlinx.coroutines.launch
 import app.audioflix.player.PlaybackService
 import app.audioflix.player.PlayerUiState
 import app.audioflix.ui.formatDuration
@@ -152,9 +155,26 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
         SpeedButton(state.speed, onSelect = player::setSpeed)
         state.itemKey?.let { key -> OutlinedButton(onClick = { onOpenItem(key) }) { Text("${noun.replaceFirstChar(Char::uppercase)}s and details") } }
       }
+      state.itemKey?.let { AddToLibraryButton(it, state.itemTitle) }
       Spacer(Modifier.height(8.dp))
     }
   }
+}
+
+/** Shown while the title playing was only streamed, so it can be kept in the library. */
+@Composable
+private fun AddToLibraryButton(itemKey: String, title: String) {
+  val library = LocalContext.current.container.library
+  val snackbar = LocalSnackbar.current
+  val scope = rememberCoroutineScope()
+  val entry by remember(itemKey) { library.observe(itemKey) }.collectAsStateWithLifecycle(null)
+  if (entry?.item?.inLibrary != false) return
+  OutlinedButton(onClick = {
+    scope.launch {
+      library.addToLibrary(itemKey)
+      snackbar.showSnackbar("Added $title to your library")
+    }
+  }) { Text("Add to library") }
 }
 
 @Composable

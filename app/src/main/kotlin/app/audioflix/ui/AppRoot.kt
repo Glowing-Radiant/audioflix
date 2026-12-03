@@ -104,7 +104,9 @@ fun AppRoot() {
     container.addNotices.flow.collect { outcome ->
       // A "working on it" message gives way to its result.
       snackbar.currentSnackbarData?.takeIf { it.visuals.duration == SnackbarDuration.Indefinite }?.dismiss()
-      launch { showOutcome(snackbar, outcome) { backStack.add(DetailKey(it)) } }
+      // A streamed title is playing: show the player, wherever the user is.
+      if (outcome.openPlayer && backStack.lastOrNull() != PlayerKey) backStack.add(PlayerKey)
+      if (outcome.message.isNotEmpty()) launch { showOutcome(snackbar, outcome) { backStack.add(DetailKey(it)) } }
     }
   }
 

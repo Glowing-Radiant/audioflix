@@ -36,6 +36,11 @@ data class LibraryItem(
   /** Index into [Track.index] of the track to resume. */
   val currentTrackIndex: Int = 0,
   val finished: Boolean = false,
+  /**
+   * False for a title that was only streamed: it plays and remembers where the user is, but isn't
+   * listed in the library until they add it (or download it).
+   */
+  @ColumnInfo(defaultValue = "1") val inLibrary: Boolean = true,
 )
 
 /**
