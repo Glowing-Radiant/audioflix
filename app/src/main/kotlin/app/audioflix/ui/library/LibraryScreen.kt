@@ -43,6 +43,7 @@ fun LibraryScreen(
   viewModel: LibraryViewModel,
   onOpenItem: (String) -> Unit,
   onBrowse: () -> Unit,
+  onOpenPlayer: () -> Unit,
 ) {
   val state by viewModel.state.collectAsStateWithLifecycle()
   val player by viewModel.player.collectAsStateWithLifecycle()
@@ -97,7 +98,10 @@ fun LibraryScreen(
                   player = player,
                   onClick = { onOpenItem(entry.item.key) },
                   onPlay = {
-                    if (player.itemKey == entry.item.key) viewModel.togglePlayPause() else viewModel.play(entry.item.key)
+                    val isCurrent = player.itemKey == entry.item.key
+                    if (isCurrent) viewModel.togglePlayPause() else viewModel.play(entry.item.key)
+                    // Starting or resuming shows the player; pausing stays on the list.
+                    if (!isCurrent || !player.isPlaying) onOpenPlayer()
                   },
                   onRetry = { viewModel.retry(entry.item.key) },
                 )

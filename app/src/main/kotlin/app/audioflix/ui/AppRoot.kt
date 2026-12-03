@@ -165,6 +165,7 @@ fun AppRoot() {
               viewModel = libraryViewModel,
               onOpenItem = { backStack.add(DetailKey(it)) },
               onBrowse = { selectTab(BrowseKey) },
+              onOpenPlayer = { backStack.add(PlayerKey) },
             )
           }
           entry<BrowseKey> {
