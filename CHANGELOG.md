@@ -9,6 +9,8 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
 ### Changed
 - Stream now plays a title straight away and opens the player, without adding it to your library. Where you left off is still remembered, so streaming it again picks up from there.
 - Adding to your library is now a choice of its own, next to Stream and Download. A title you're streaming can also be added from the player or from its page.
