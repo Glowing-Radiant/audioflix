@@ -48,7 +48,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.audioflix.R
 import app.audioflix.container
 import app.audioflix.ui.LocalSnackbar
 import kotlinx.coroutines.launch
@@ -84,6 +87,21 @@ private fun skipForwardIcon(seconds: Int) = when (seconds) {
   10 -> Icons.Filled.Forward10
   30 -> Icons.Filled.Forward30
   else -> Icons.AutoMirrored.Filled.Forward
+}
+
+/** A skip button's icon, with custom art for the 15-second interval Material doesn't ship. */
+@Composable
+private fun SkipIcon(seconds: Int, forward: Boolean) {
+  val painter = when {
+    seconds == 15 && forward -> painterResource(R.drawable.ic_forward_15)
+    seconds == 15 -> painterResource(R.drawable.ic_replay_15)
+    forward -> rememberVectorPainter(skipForwardIcon(seconds))
+    else -> rememberVectorPainter(skipBackIcon(seconds))
+  }
+  Icon(
+    painter = painter,
+    contentDescription = if (forward) "Forward $seconds seconds" else "Back $seconds seconds",
+  )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -152,7 +170,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
           Icon(Icons.Filled.SkipPrevious, contentDescription = if (state.trackCount > 1) "Previous $noun" else "Restart")
         }
         IconButton(onClick = player::seekBack, modifier = Modifier.size(56.dp)) {
-          Icon(skipBackIcon(skip.backSeconds), contentDescription = "Back ${skip.backSeconds} seconds")
+          SkipIcon(skip.backSeconds, forward = false)
         }
         FilledIconButton(onClick = player::togglePlayPause, modifier = Modifier.size(80.dp)) {
           Icon(
@@ -162,7 +180,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
           )
         }
         IconButton(onClick = player::seekForward, modifier = Modifier.size(56.dp)) {
-          Icon(skipForwardIcon(skip.forwardSeconds), contentDescription = "Forward ${skip.forwardSeconds} seconds")
+          SkipIcon(skip.forwardSeconds, forward = true)
         }
         IconButton(
           onClick = player::next,
