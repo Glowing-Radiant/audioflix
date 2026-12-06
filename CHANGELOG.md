@@ -9,6 +9,9 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+### Added
+- A notification says when a download finishes or fails, with the title and, for a failure, the reason, so you don't have to open the app to find out.
+
 ## [0.8.0] - 2026-12-03
 
 ### Changed
