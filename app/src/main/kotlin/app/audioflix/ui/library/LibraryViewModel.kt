@@ -3,6 +3,8 @@ package app.audioflix.ui.library
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.audioflix.AppContainer
+import app.audioflix.data.ContinueEntry
+import app.audioflix.data.ContinueWatching
 import app.audioflix.data.DownloadStatus
 import app.audioflix.data.LibraryItemWithTracks
 import app.audioflix.provider.MediaKind
@@ -35,6 +37,10 @@ data class LibraryState(
   val filter: LibraryFilter = LibraryFilter.ALL,
   val sort: LibrarySort = LibrarySort.RECENT,
   val items: List<LibraryItemWithTracks> = emptyList(),
+  /** Titles to carry on with, most recently played first. */
+  val continueWatching: List<ContinueEntry> = emptyList(),
+  /** True when the Continue watching shelf belongs above the list. */
+  val showContinueWatching: Boolean = false,
   val isEmpty: Boolean = true,
 )
 
@@ -46,11 +52,15 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
   private val sourceOrder = container.providers.all.withIndex().associate { (i, p) -> p.id to i }
 
   val state: StateFlow<LibraryState> = combine(container.library.items, filter, sort) { all, f, s ->
+    val continueWatching = ContinueWatching.from(all)
     LibraryState(
       loaded = true,
       filter = f,
       sort = s,
       items = sorted(all.filter { matches(it, f) }, s),
+      continueWatching = continueWatching,
+      // Only on the unfiltered list: a filter already narrows the titles below.
+      showContinueWatching = f == LibraryFilter.ALL && continueWatching.isNotEmpty(),
       isEmpty = all.isEmpty(),
     )
   }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LibraryState())
@@ -86,7 +96,7 @@ class LibraryViewModel(private val container: AppContainer) : ViewModel() {
     val item = entry.item
     return when (f) {
       LibraryFilter.ALL -> true
-      LibraryFilter.IN_PROGRESS -> entry.playable && !item.finished && entry.listenedMs > 0
+      LibraryFilter.IN_PROGRESS -> ContinueWatching.inProgress(entry)
       LibraryFilter.MOVIES -> item.kind == MediaKind.MOVIE
       LibraryFilter.SHOWS -> item.kind == MediaKind.SHOW
       LibraryFilter.DOWNLOADS -> item.status != DownloadStatus.COMPLETED && item.status != DownloadStatus.ONLINE

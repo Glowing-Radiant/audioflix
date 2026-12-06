@@ -9,6 +9,9 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+### Added
+- Continue watching, at the top of the Library: the titles you've started and not finished, most recently played first, with how far you got and which episode is next. Choosing one picks up where you left off. Finished titles drop off by themselves, and a title that can't be played right now keeps its progress for when it can.
+
 ## [0.8.0] - 2026-12-03
 
 ### Changed

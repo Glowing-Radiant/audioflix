@@ -5,6 +5,8 @@ import app.audioflix.data.LibraryItemWithTracks
 import app.audioflix.provider.MediaKind
 import app.audioflix.provider.local.LocalFolderProvider
 import app.audioflix.ui.formatBytes
+import app.audioflix.ui.formatDuration
+import app.audioflix.ui.spokenDuration
 import kotlin.math.roundToInt
 
 fun kindLabel(kind: MediaKind?): String? = when (kind) {
@@ -39,6 +41,8 @@ fun listeningSummary(entry: LibraryItemWithTracks): String {
   parts += when {
     item.finished -> "Finished"
     entry.listenedMs <= 0 -> "Not started"
+    // A stream with no known length has a start but no percentage yet.
+    entry.totalDurationMs <= 0 -> "In progress"
     else -> "${(entry.listenedFraction * 100).roundToInt().coerceIn(1, 99)}% listened"
   }
   if (count > 1 && !item.finished && entry.listenedMs > 0) {
@@ -66,3 +70,34 @@ fun libraryStatusLabel(entry: LibraryItemWithTracks): String {
     DownloadStatus.FAILED -> "Download failed"
   }
 }
+
+/** Where a Continue watching entry picks up: "Episode 3 of 10, 42% listened". */
+fun continueSummary(entry: LibraryItemWithTracks, percent: Int): String {
+  val parts = mutableListOf<String>()
+  if (entry.tracks.size > 1) {
+    parts += "${entry.trackNoun.replaceFirstChar(Char::uppercase)} ${currentTrackNumber(entry)} of ${entry.tracks.size}"
+  }
+  parts += "$percent% listened"
+  val track = entry.sortedTracks.getOrNull(entry.item.currentTrackIndex)
+  if (entry.tracks.size == 1 && track != null && track.positionMs > 0 && track.durationMs > 0) {
+    parts += "${formatDuration(track.positionMs)} of ${formatDuration(track.durationMs)}"
+  }
+  return parts.joinToString(", ")
+}
+
+/** The same, with durations in words, for screen readers. */
+fun spokenContinueSummary(entry: LibraryItemWithTracks, percent: Int): String {
+  val parts = mutableListOf<String>()
+  if (entry.tracks.size > 1) {
+    parts += "${entry.trackNoun.replaceFirstChar(Char::uppercase)} ${currentTrackNumber(entry)} of ${entry.tracks.size}"
+  }
+  parts += "$percent percent listened"
+  val track = entry.sortedTracks.getOrNull(entry.item.currentTrackIndex)
+  if (entry.tracks.size == 1 && track != null && track.positionMs > 0 && track.durationMs > 0) {
+    parts += "${spokenDuration(track.positionMs)} of ${spokenDuration(track.durationMs)}"
+  }
+  return parts.joinToString(", ")
+}
+
+private fun currentTrackNumber(entry: LibraryItemWithTracks): Int =
+  entry.item.currentTrackIndex.coerceIn(0, (entry.tracks.size - 1).coerceAtLeast(0)) + 1

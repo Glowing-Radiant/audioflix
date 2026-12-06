@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -27,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -78,6 +80,22 @@ fun LibraryScreen(
             )
           }
           LazyColumn(Modifier.fillMaxSize()) {
+            // Titles with unfinished progress come first, so they're one double tap away.
+            if (state.showContinueWatching) {
+              item(key = "continue-heading") { SectionHeading("Continue watching") }
+              items(state.continueWatching, key = { "continue:${it.entry.item.key}" }) { continueEntry ->
+                ContinueRow(
+                  entry = continueEntry.entry,
+                  percent = continueEntry.percent,
+                  player = player,
+                  onClick = {
+                    viewModel.play(continueEntry.entry.item.key)
+                    onOpenPlayer()
+                  },
+                )
+              }
+              item(key = "library-heading") { SectionHeading("Your library") }
+            }
             state.items.forEachIndexed { i, entry ->
               val providerId = entry.item.providerId
               // Sorted by source: a heading for each, so TalkBack can jump between sources.
@@ -165,6 +183,51 @@ private fun LibraryRow(
         else -> {}
       }
     },
+  )
+  HorizontalDivider()
+}
+
+@Composable
+private fun SectionHeading(text: String) {
+  Text(
+    text,
+    style = MaterialTheme.typography.titleMedium,
+    color = MaterialTheme.colorScheme.primary,
+    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 4.dp).semantics { heading() },
+  )
+}
+
+/**
+ * A title to carry on with. The whole row resumes playback, so it takes one TalkBack double tap
+ * and there's no separate button to find. Progress is spoken in full, from the text rather than
+ * the decorative bar.
+ */
+@Composable
+private fun ContinueRow(
+  entry: LibraryItemWithTracks,
+  percent: Int,
+  player: PlayerUiState,
+  onClick: () -> Unit,
+) {
+  val item = entry.item
+  val isCurrent = player.itemKey == item.key
+  ListItem(
+    modifier = Modifier.clickable(onClickLabel = "Resume", onClick = onClick),
+    overlineContent = kindLabel(item.kind)?.let { kind -> { Text(if (isCurrent) "$kind, now playing" else kind) } },
+    headlineContent = { Text(item.title) },
+    supportingContent = {
+      Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+          continueSummary(entry, percent),
+          modifier = Modifier.clearAndSetSemantics { contentDescription = spokenContinueSummary(entry, percent) },
+        )
+        LinearProgressIndicator(
+          progress = { percent / 100f },
+          modifier = Modifier.fillMaxWidth().clearAndSetSemantics { },
+        )
+      }
+    },
+    trailingContent = { Icon(Icons.Filled.PlayArrow, contentDescription = null) },
   )
   HorizontalDivider()
 }

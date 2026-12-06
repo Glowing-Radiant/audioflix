@@ -115,8 +115,16 @@ data class LibraryItemWithTracks(
 
   /** Listened time across all tracks; completed tracks count in full. */
   val listenedMs: Long
-    get() = tracks.sumOf { if (it.completed) it.durationMs else it.positionMs.coerceAtMost(it.durationMs) }
+    get() = tracks.sumOf { track ->
+      when {
+        track.completed -> track.durationMs
+        // A stream whose length the player couldn't read still counts: the position is progress.
+        track.durationMs <= 0 -> track.positionMs.coerceAtLeast(0)
+        else -> track.positionMs.coerceAtMost(track.durationMs)
+      }
+    }
 
   val listenedFraction: Float
-    get() = if (item.finished) 1f else totalDurationMs.takeIf { it > 0 }?.let { listenedMs.toFloat() / it } ?: 0f
+    get() = if (item.finished) 1f else totalDurationMs.takeIf { it > 0 }
+      ?.let { (listenedMs.toFloat() / it).coerceIn(0f, 1f) } ?: 0f
 }
