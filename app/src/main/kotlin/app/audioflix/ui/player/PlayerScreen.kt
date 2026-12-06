@@ -14,10 +14,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Forward5
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.DropdownMenu
@@ -57,7 +61,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.container
 import app.audioflix.ui.LocalSnackbar
 import kotlinx.coroutines.launch
-import app.audioflix.player.PlaybackService
 import app.audioflix.player.PlayerUiState
 import app.audioflix.ui.formatDuration
 import app.audioflix.ui.spokenDuration
@@ -66,11 +69,26 @@ private val speeds = listOf(0.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
 
 private fun speedLabel(speed: Float) = if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
 
+/** The icon that matches how far the skip button moves. */
+private fun skipBackIcon(seconds: Int) = when (seconds) {
+  5 -> Icons.Filled.Replay5
+  30 -> Icons.Filled.Replay30
+  else -> Icons.Filled.Replay10
+}
+
+private fun skipForwardIcon(seconds: Int) = when (seconds) {
+  5 -> Icons.Filled.Forward5
+  30 -> Icons.Filled.Forward30
+  else -> Icons.Filled.Forward10
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
-  val player = LocalContext.current.container.player
+  val container = LocalContext.current.container
+  val player = container.player
   val state by player.state.collectAsStateWithLifecycle()
+  val skip by container.settings.skipIntervals.collectAsStateWithLifecycle()
 
   Scaffold(
     topBar = {
@@ -130,7 +148,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
           Icon(Icons.Filled.SkipPrevious, contentDescription = if (state.trackCount > 1) "Previous $noun" else "Restart")
         }
         IconButton(onClick = player::seekBack, modifier = Modifier.size(56.dp)) {
-          Icon(Icons.Filled.Replay10, contentDescription = "Back ${PlaybackService.SEEK_BACK_MS / 1000} seconds")
+          Icon(skipBackIcon(skip.backSeconds), contentDescription = "Back ${skip.backSeconds} seconds")
         }
         FilledIconButton(onClick = player::togglePlayPause, modifier = Modifier.size(80.dp)) {
           Icon(
@@ -140,7 +158,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
           )
         }
         IconButton(onClick = player::seekForward, modifier = Modifier.size(56.dp)) {
-          Icon(Icons.Filled.Forward30, contentDescription = "Forward ${PlaybackService.SEEK_FORWARD_MS / 1000} seconds")
+          Icon(skipForwardIcon(skip.forwardSeconds), contentDescription = "Forward ${skip.forwardSeconds} seconds")
         }
         IconButton(
           onClick = player::next,

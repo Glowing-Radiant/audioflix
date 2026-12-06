@@ -12,6 +12,16 @@ class Settings(private val prefs: SharedPreferences) {
   private val _playbackSpeed = MutableStateFlow(prefs.getFloat(KEY_SPEED, 1f))
   val playbackSpeed: StateFlow<Float> = _playbackSpeed.asStateFlow()
 
+  private val _skipIntervals = MutableStateFlow(
+    SkipIntervals.of(
+      backSeconds = prefs.getInt(KEY_SKIP_BACK, SkipIntervals.DEFAULT_BACK),
+      forwardSeconds = prefs.getInt(KEY_SKIP_FORWARD, SkipIntervals.DEFAULT_FORWARD),
+    ),
+  )
+
+  /** How far the player's back and forward buttons move. */
+  val skipIntervals: StateFlow<SkipIntervals> = _skipIntervals.asStateFlow()
+
   private val fastDownloads = mutableMapOf<String, MutableStateFlow<Boolean>>()
 
   /** Whether [providerId]'s downloads use several connections at once; [default] until changed. */
@@ -83,9 +93,20 @@ class Settings(private val prefs: SharedPreferences) {
     _playbackSpeed.value = value
   }
 
+  fun setSkipIntervals(value: SkipIntervals) {
+    val valid = SkipIntervals.of(value.backSeconds, value.forwardSeconds)
+    prefs.edit()
+      .putInt(KEY_SKIP_BACK, valid.backSeconds)
+      .putInt(KEY_SKIP_FORWARD, valid.forwardSeconds)
+      .apply()
+    _skipIntervals.value = valid
+  }
+
   private companion object {
     const val KEY_WIFI_ONLY = "downloads.wifiOnly"
     const val KEY_SPEED = "player.speed"
+    const val KEY_SKIP_BACK = "player.skip.backSeconds"
+    const val KEY_SKIP_FORWARD = "player.skip.forwardSeconds"
     const val KEY_UPDATE_PROMPTED = "updates.promptedVersion"
     const val KEY_UPDATE_PENDING = "updates.pendingVersion"
     const val KEY_UPDATE_CONNECTIONS = "updates.connections"
@@ -131,5 +152,31 @@ data class AutoRewind(
     val SHORT_CHOICES = listOf(2, 3, 5, 10, 15, 20, 30)
     val LONG_CHOICES = listOf(10, 15, 20, 30, 45, 60, 90, 120)
     val LONG_PAUSE_CHOICES = listOf(5, 10, 15, 30, 60, 120, 240, 480)
+  }
+}
+
+/**
+ * How far the player's back and forward buttons skip. The choices match the numbers on the
+ * player's icons, so what a button shows and what it does always agree.
+ */
+data class SkipIntervals(
+  val backSeconds: Int = DEFAULT_BACK,
+  val forwardSeconds: Int = DEFAULT_FORWARD,
+) {
+  val backMs: Long get() = backSeconds * 1_000L
+  val forwardMs: Long get() = forwardSeconds * 1_000L
+
+  companion object {
+    const val DEFAULT_BACK = 10
+    const val DEFAULT_FORWARD = 30
+
+    val BACK_CHOICES = listOf(5, 10, 30)
+    val FORWARD_CHOICES = listOf(5, 10, 30)
+
+    /** The saved choice, or the default when it isn't one the player offers. */
+    fun of(backSeconds: Int, forwardSeconds: Int) = SkipIntervals(
+      backSeconds = backSeconds.takeIf { it in BACK_CHOICES } ?: DEFAULT_BACK,
+      forwardSeconds = forwardSeconds.takeIf { it in FORWARD_CHOICES } ?: DEFAULT_FORWARD,
+    )
   }
 }

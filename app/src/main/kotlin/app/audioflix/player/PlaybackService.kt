@@ -66,10 +66,17 @@ class PlaybackService : MediaSessionService() {
       )
       .setHandleAudioBecomingNoisy(true)
       .setWakeMode(C.WAKE_MODE_LOCAL)
-      .setSeekBackIncrementMs(SEEK_BACK_MS)
-      .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
+      .setSeekBackIncrementMs(container.settings.skipIntervals.value.backMs)
+      .setSeekForwardIncrementMs(container.settings.skipIntervals.value.forwardMs)
       .build()
     player.addListener(progressListener)
+    // Skip buttons follow the setting, here and on the lock screen and headset controls.
+    scope.launch {
+      container.settings.skipIntervals.collect { skip ->
+        player.setSeekBackIncrementMs(skip.backMs)
+        player.setSeekForwardIncrementMs(skip.forwardMs)
+      }
+    }
 
     val openApp = PendingIntent.getActivity(
       this,
@@ -218,8 +225,6 @@ class PlaybackService : MediaSessionService() {
   }
 
   companion object {
-    const val SEEK_BACK_MS = 10_000L
-    const val SEEK_FORWARD_MS = 30_000L
     private const val SAVE_EVERY_SECONDS = 5
   }
 }
