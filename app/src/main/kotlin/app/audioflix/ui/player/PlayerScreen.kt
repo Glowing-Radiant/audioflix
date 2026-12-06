@@ -13,12 +13,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Forward5
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Replay30
@@ -72,14 +74,16 @@ private fun speedLabel(speed: Float) = if (speed % 1f == 0f) "${speed.toInt()}x"
 /** The icon that matches how far the skip button moves. */
 private fun skipBackIcon(seconds: Int) = when (seconds) {
   5 -> Icons.Filled.Replay5
+  10 -> Icons.Filled.Replay10
   30 -> Icons.Filled.Replay30
-  else -> Icons.Filled.Replay10
+  else -> Icons.Filled.Replay
 }
 
 private fun skipForwardIcon(seconds: Int) = when (seconds) {
   5 -> Icons.Filled.Forward5
+  10 -> Icons.Filled.Forward10
   30 -> Icons.Filled.Forward30
-  else -> Icons.Filled.Forward10
+  else -> Icons.AutoMirrored.Filled.Forward
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

@@ -10,7 +10,7 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 ## [Unreleased]
 
 ### Added
-- Settings, under Playback, has skip buttons you can set: back and forward can each move 5, 10 or 30 seconds in the player, on the lock screen and from headset controls.
+- Settings, under Playback, has skip buttons you can set: back and forward can each move 5, 10, 15 or 30 seconds in the player, on the lock screen and from headset controls.
 
 ## [0.8.0] - 2026-12-03
 

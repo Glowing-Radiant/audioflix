@@ -20,8 +20,16 @@ class SkipIntervalsTest {
     assertEquals(30_000L, skip.forwardMs)
   }
 
+  @Test fun offersFiveTenFifteenAndThirtySeconds() {
+    val choices = listOf(5, 10, 15, 30)
+
+    assertEquals(choices, SkipIntervals.BACK_CHOICES)
+    assertEquals(choices, SkipIntervals.FORWARD_CHOICES)
+  }
+
   @Test fun keepsChoicesThePlayerOffers() {
     assertEquals(SkipIntervals(5, 30), SkipIntervals.of(5, 30))
+    assertEquals(SkipIntervals(15, 15), SkipIntervals.of(15, 15))
   }
 
   @Test fun fallsBackToDefaultsForValuesThePlayerDoesNotOffer() {

@@ -170,8 +170,8 @@ data class SkipIntervals(
     const val DEFAULT_BACK = 10
     const val DEFAULT_FORWARD = 30
 
-    val BACK_CHOICES = listOf(5, 10, 30)
-    val FORWARD_CHOICES = listOf(5, 10, 30)
+    val BACK_CHOICES = listOf(5, 10, 15, 30)
+    val FORWARD_CHOICES = listOf(5, 10, 15, 30)
 
     /** The saved choice, or the default when it isn't one the player offers. */
     fun of(backSeconds: Int, forwardSeconds: Int) = SkipIntervals(
