@@ -38,6 +38,7 @@ import app.audioflix.ui.settings.SettingsSection
 import app.audioflix.ui.settings.SettingsSectionScreen
 import app.audioflix.ui.folders.showOutcome
 import androidx.compose.material3.SnackbarDuration
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import app.audioflix.ui.browse.BrowseScreen
 import app.audioflix.ui.browse.BrowseViewModel
@@ -101,12 +102,19 @@ fun AppRoot() {
 
   // Results of adding titles arrive after the user may have left the screen they started on.
   LaunchedEffect(Unit) {
+    var interim: Job? = null
     container.addNotices.flow.collect { outcome ->
-      // A "working on it" message gives way to its result.
+      // A "working on it" message gives way to its result. Cancelling it also covers a result that
+      // comes so fast the message hasn't shown yet: it would otherwise be queued behind it for good.
+      interim?.cancel()
+      interim = null
       snackbar.currentSnackbarData?.takeIf { it.visuals.duration == SnackbarDuration.Indefinite }?.dismiss()
       // A streamed title is playing: show the player, wherever the user is.
       if (outcome.openPlayer && backStack.lastOrNull() != PlayerKey) backStack.add(PlayerKey)
-      if (outcome.message.isNotEmpty()) launch { showOutcome(snackbar, outcome) { backStack.add(DetailKey(it)) } }
+      if (outcome.message.isNotEmpty()) {
+        val shown = launch { showOutcome(snackbar, outcome) { backStack.add(DetailKey(it)) } }
+        if (outcome.interim) interim = shown
+      }
     }
   }
 
