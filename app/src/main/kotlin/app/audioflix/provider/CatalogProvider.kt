@@ -104,6 +104,12 @@ interface CatalogProvider {
   /** False for providers whose files are already on the phone, so copying them needs no network. */
   val needsNetwork: Boolean get() = true
 
+  /**
+   * False when AudioFlix may read [remoteId]'s files only for now, such as a file another app
+   * opened in it: adding it to the library then copies it in, so it still plays later.
+   */
+  fun keepsAccess(remoteId: String): Boolean = true
+
   /** Signed-in account name (e.g. email), or null when signed out. */
   val account: StateFlow<String?>
 

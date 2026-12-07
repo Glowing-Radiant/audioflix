@@ -9,6 +9,11 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+### Added
+- AudioFlix shows up when another app asks which app to open an audio file or a zip file with, such as a file manager or a chat app.
+- An audio file opened with AudioFlix plays straight away and opens the player, without being added to your library. To keep it, choose Add to library on the player. When the other app only lets AudioFlix read the file for a while, adding it copies it into AudioFlix, so it keeps playing.
+- A zip file opened with AudioFlix is checked for audio AudioFlix can play, then unpacked and added to your library, ready to play. A zip with no playable audio, or one that's damaged or password-protected, isn't added, and AudioFlix says why.
+
 ## [0.8.0] - 2026-12-03
 
 ### Changed

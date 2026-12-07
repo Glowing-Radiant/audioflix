@@ -7,6 +7,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.provider.DocumentsContract
 import android.provider.DocumentsContract.Document
+import android.webkit.MimeTypeMap
 import app.audioflix.download.MediaInstaller
 import app.audioflix.provider.CatalogItem
 import app.audioflix.provider.DownloadStream
@@ -123,10 +124,47 @@ class LocalFolderProvider(
     remoteId.startsWith(DIR) -> collectFolderFiles(remoteId.removePrefix(DIR), maxDepth = MAX_DEPTH, maxFiles = MAX_FILES)
     remoteId.startsWith(FILE) -> {
       val fileId = remoteId.removePrefix(FILE)
-      val name = withContext(Dispatchers.IO) { uriOf(fileId)?.let { uri -> query(uri) { it.getString(0) } } } ?: "audio"
+      val name = withContext(Dispatchers.IO) {
+        val uri = uriOf(fileId)
+        withExtension(uri?.let { u -> query(u) { it.getString(0) } } ?: "audio", uri)
+      }
       listOf(RemoteFile(fileId, MediaInstaller.sanitizeFileName(name)))
     }
     else -> throw IllegalArgumentException("Not a phone folder title: $remoteId")
+  }
+
+  /**
+   * [name], with the extension its type has when it has none AudioFlix knows. Files other apps open
+   * in AudioFlix are sometimes named without one ("Recording 12").
+   */
+  private fun withExtension(name: String, uri: Uri?): String {
+    if (MediaInstaller.isAudioName(name) || MediaInstaller.isArchiveName(name)) return name
+    val type = uri?.let { runCatching { resolver.getType(it) }.getOrNull() } ?: return name
+    val ext = when (type.lowercase()) {
+      "audio/mpeg", "audio/mp3" -> "mp3"
+      "audio/mp4", "audio/x-m4a", "audio/m4a" -> "m4a"
+      "audio/ogg", "application/ogg" -> "ogg"
+      "audio/opus" -> "opus"
+      "audio/aac", "audio/x-aac" -> "aac"
+      "audio/flac", "audio/x-flac" -> "flac"
+      "audio/wav", "audio/x-wav", "audio/vnd.wave" -> "wav"
+      "application/zip", "application/x-zip", "application/x-zip-compressed" -> "zip"
+      else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(type)
+    } ?: return name
+    return "$name.$ext"
+  }
+
+  /**
+   * False for a file another app opened in AudioFlix: Android lets AudioFlix read it only for a
+   * while, unless that app allowed more. Folders the user chose, and what's in them, are kept.
+   */
+  override fun keepsAccess(remoteId: String): Boolean {
+    val id = remoteId.removePrefix(FILE).removePrefix(DIR)
+    val uri = uriOf(id) ?: return true
+    val address = uri.toString()
+    return resolver.persistedUriPermissions.any { granted ->
+      granted.isReadPermission && (granted.uri == uri || address.startsWith(granted.uri.toString() + "/"))
+    }
   }
 
   /** The player reads content:// addresses directly. */

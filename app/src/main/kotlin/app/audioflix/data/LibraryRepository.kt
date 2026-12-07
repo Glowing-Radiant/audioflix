@@ -9,6 +9,7 @@ import androidx.work.WorkManager
 import androidx.work.workDataOf
 import app.audioflix.chapters.ChapterReader
 import app.audioflix.chapters.Mp4Chapters
+import app.audioflix.download.ArchiveCheck
 import app.audioflix.download.DownloadQuota
 import app.audioflix.download.DownloadWorker
 import app.audioflix.download.MediaInstaller
@@ -16,15 +17,19 @@ import app.audioflix.download.NaturalOrder
 import app.audioflix.download.QuotaStatus
 import app.audioflix.provider.CatalogItem
 import app.audioflix.provider.CatalogProvider
+import app.audioflix.provider.MediaKind
 import app.audioflix.provider.ProviderRegistry
 import java.io.File
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.guava.await
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
@@ -46,6 +51,15 @@ sealed interface StreamResult {
 
   /** Nothing here can be streamed; [archives] zips could still be downloaded. */
   data class NothingToStream(val archives: Int) : StreamResult
+}
+
+/** What happened when a zip opened from another app was added. */
+sealed interface ImportResult {
+  data class Added(val trackCount: Int) : ImportResult
+  data object AlreadyInLibrary : ImportResult
+
+  /** It wasn't added: [check] says why. */
+  data class Rejected(val check: ArchiveCheck) : ImportResult
 }
 
 class LibraryRepository(
@@ -278,8 +292,76 @@ class LibraryRepository(
     withContext(Dispatchers.IO) { File(item.localDir).deleteRecursively() }
   }
 
-  /** Adds a title that was only streamed to the library. */
-  suspend fun addToLibrary(key: String) = dao.addToLibrary(key, System.currentTimeMillis())
+  /**
+   * Adds a title that was only streamed to the library. One whose files AudioFlix may read only for
+   * now (a file another app opened in it) is copied in instead, so it still plays later; returns
+   * true then.
+   */
+  suspend fun addToLibrary(key: String): Boolean {
+    val item = dao.getItem(key) ?: return false
+    val provider = runCatching { providers[item.providerId] }.getOrNull()
+    if (item.status == DownloadStatus.ONLINE && provider != null && !provider.keepsAccess(item.remoteId)) {
+      retry(key)
+      return true
+    }
+    dao.addToLibrary(key, System.currentTimeMillis())
+    return false
+  }
+
+  /**
+   * Adds a zip of audio that another app opened in AudioFlix: it's copied in from [open], checked,
+   * unpacked and added to the library, ready to play. Nothing is kept when the check fails.
+   */
+  suspend fun importArchive(item: CatalogItem, open: () -> InputStream): ImportResult = importLock.withLock {
+    dao.getItem(item.key)?.let { existing ->
+      if (existing.status != DownloadStatus.FAILED) {
+        if (!existing.inLibrary) dao.addToLibrary(item.key, System.currentTimeMillis())
+        return@withLock ImportResult.AlreadyInLibrary
+      }
+      delete(item.key)
+    }
+    val dir = itemDir(item.providerId, item.remoteId)
+    withContext(Dispatchers.IO) {
+      try {
+        dir.deleteRecursively()
+        dir.mkdirs()
+        val part = File(dir, MediaInstaller.PART_FILE)
+        open().use { input -> part.outputStream().use { input.copyTo(it, 64 * 1024) } }
+        val check = MediaInstaller.inspectArchive(part)
+        if (check !is ArchiveCheck.Playable) {
+          dir.deleteRecursively()
+          return@withContext ImportResult.Rejected(check)
+        }
+        MediaInstaller.install(part, dir, fileName = null, fallbackTitle = item.title)
+        val tracks = MediaInstaller.scanTracks(dir, item.key)
+        if (tracks.isEmpty()) {
+          dir.deleteRecursively()
+          return@withContext ImportResult.Rejected(ArchiveCheck.NoAudio(0))
+        }
+        val severalFiles = tracks.distinctBy { it.relativePath }.size > 1
+        dao.insertWithTracks(
+          LibraryItem(
+            key = item.key,
+            providerId = item.providerId,
+            remoteId = item.remoteId,
+            title = item.title,
+            kind = item.kind ?: if (severalFiles) MediaKind.SHOW else MediaKind.MOVIE,
+            description = item.description,
+            status = DownloadStatus.COMPLETED,
+            localDir = dir.path,
+            addedAt = System.currentTimeMillis(),
+          ),
+          tracks,
+        )
+        ImportResult.Added(tracks.size)
+      } catch (t: Throwable) {
+        dir.deleteRecursively()
+        throw t
+      }
+    }
+  }
+
+  private val importLock = Mutex()
 
   suspend fun setFinished(key: String, finished: Boolean) {
     dao.setFinished(key, finished)

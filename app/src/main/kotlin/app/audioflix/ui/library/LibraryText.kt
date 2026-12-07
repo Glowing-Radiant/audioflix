@@ -66,3 +66,10 @@ fun libraryStatusLabel(entry: LibraryItemWithTracks): String {
     DownloadStatus.FAILED -> "Download failed"
   }
 }
+
+/**
+ * Said when a streamed title joins the library. [copying] when it's a file another app opened in
+ * AudioFlix, which is copied in so it still plays once that app no longer lets AudioFlix read it.
+ */
+fun addedText(title: String, copying: Boolean): String =
+  if (copying) "Copying $title into your library" else "Added $title to your library"

@@ -23,6 +23,7 @@ import app.audioflix.provider.local.LocalFolderProvider
 import app.audioflix.provider.web.WebFolderProvider
 import app.audioflix.net.RangedDownloader
 import app.audioflix.ui.folders.AddNotices
+import app.audioflix.ui.folders.OpenedFiles
 import app.audioflix.summary.SummaryRepository
 import app.audioflix.summary.WikipediaClient
 import app.audioflix.update.UpdateManager
@@ -79,6 +80,9 @@ class AppContainer(context: Context) {
 
   /** Results of adding titles, shown wherever the user is by then. */
   val addNotices = AddNotices()
+
+  /** Audio files and zips other apps open in AudioFlix. */
+  val openedFiles = OpenedFiles(context, this)
 
   val player = PlayerConnection(context, library, providers, settings, appScope)
 

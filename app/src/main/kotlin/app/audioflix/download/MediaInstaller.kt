@@ -35,6 +35,9 @@ object MediaInstaller {
     return false
   }
 
+  /** The kinds of audio file AudioFlix plays, said to the listener. */
+  const val AUDIO_FORMATS = "MP3, M4A, M4B, AAC, OGG, Opus, FLAC, WAV, WMA and MKA"
+
   fun isAudioName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in audioExtensions
 
   fun isArchiveName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() == "zip"
@@ -121,15 +124,46 @@ object MediaInstaller {
     }
   }.getOrDefault(false)
 
+  /**
+   * Checks what the zip [file] holds before it's unpacked: whether it's a zip at all, whether it has
+   * audio AudioFlix plays, and whether that audio can be unpacked.
+   */
+  fun inspectArchive(file: File): ArchiveCheck {
+    if (!isZip(file)) return ArchiveCheck.NotAZip
+    val zip = try {
+      openZip(file)
+    } catch (e: IOException) {
+      return ArchiveCheck.NotAZip
+    }
+    zip.use { z ->
+      val files = z.entries().asSequence()
+        .filter { !it.isDirectory && !isJunkPath(it.name) }
+        .toList()
+      val audio = files.filter { isAudioName(it.name) }
+      if (audio.isEmpty()) return ArchiveCheck.NoAudio(files.size)
+      // Password-protected zips, and ways of packing files Android can't unpack, fail here.
+      val readable = runCatching {
+        z.getInputStream(audio.first()).use { it.read(ByteArray(8 * 1024)) }
+      }.isSuccess
+      return if (readable) ArchiveCheck.Playable(audio.size) else ArchiveCheck.Unreadable
+    }
+  }
+
+  /** Files a Mac adds to zips it makes, which aren't part of what was packed. */
+  private fun isJunkPath(path: String): Boolean =
+    path.startsWith("__MACOSX/") || path.substringAfterLast('/').startsWith("._")
+
+  private fun openZip(zip: File): ZipFile {
+    // Zips made on Windows often use the legacy code page for names instead of UTF-8.
+    val zipFile = ZipFile(zip, Charsets.UTF_8)
+    if (runCatching { zipFile.entries().asSequence().forEach { it.name } }.isSuccess) return zipFile
+    zipFile.close()
+    return ZipFile(zip, Charset.forName("IBM437"))
+  }
+
   private fun unzip(zip: File, dir: File) {
     val root = dir.canonicalFile
-    // Zips made on Windows often use the legacy code page for names instead of UTF-8.
-    var zipFile = ZipFile(zip, Charsets.UTF_8)
-    if (runCatching { zipFile.entries().asSequence().forEach { it.name } }.isFailure) {
-      zipFile.close()
-      zipFile = ZipFile(zip, Charset.forName("IBM437"))
-    }
-    zipFile.use { z ->
+    openZip(zip).use { z ->
       for (entry in z.entries()) {
         val target = File(root, entry.name).canonicalFile
         // Reject entries that would escape the item directory ("zip slip").
@@ -163,6 +197,21 @@ object MediaInstaller {
   /** [name] made safe as a single file or folder name on the phone's storage. */
   fun sanitizeFileName(name: String): String =
     name.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "_").trim().take(150).ifEmpty { "audio" }
+}
+
+/** What [MediaInstaller.inspectArchive] found in a zip. */
+sealed interface ArchiveCheck {
+  /** It has [audioFiles] audio files AudioFlix plays. */
+  data class Playable(val audioFiles: Int) : ArchiveCheck
+
+  /** It isn't a zip file, or it's damaged. */
+  data object NotAZip : ArchiveCheck
+
+  /** A zip with no audio AudioFlix plays, only [otherFiles] files of other kinds. */
+  data class NoAudio(val otherFiles: Int) : ArchiveCheck
+
+  /** Its audio can't be unpacked: it's password-protected, or packed in a way Android can't read. */
+  data object Unreadable : ArchiveCheck
 }
 
 /** Orders "Episode 2" before "Episode 10" by comparing digit runs numerically. */

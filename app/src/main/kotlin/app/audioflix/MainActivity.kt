@@ -1,6 +1,7 @@
 package app.audioflix
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
@@ -45,5 +46,22 @@ class MainActivity : ComponentActivity() {
     }
 
     setContent { AudioFlixTheme { AppRoot() } }
+
+    // Not again when the screen is rebuilt (on rotation, say): the file was opened already.
+    if (savedInstanceState == null) openSharedFile(intent)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    openSharedFile(intent)
+  }
+
+  /** An audio file or zip another app opened with AudioFlix. */
+  private fun openSharedFile(intent: Intent?) {
+    if (intent?.action != Intent.ACTION_VIEW) return
+    // Reopened from Recents: that file was dealt with when it was first opened.
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
+    val uri = intent.data ?: return
+    container.openedFiles.open(uri, intent.type)
   }
 }

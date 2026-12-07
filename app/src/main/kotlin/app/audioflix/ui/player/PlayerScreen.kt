@@ -60,6 +60,7 @@ import kotlinx.coroutines.launch
 import app.audioflix.player.PlaybackService
 import app.audioflix.player.PlayerUiState
 import app.audioflix.ui.formatDuration
+import app.audioflix.ui.library.addedText
 import app.audioflix.ui.spokenDuration
 
 private val speeds = listOf(0.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
@@ -171,8 +172,8 @@ private fun AddToLibraryButton(itemKey: String, title: String) {
   if (entry?.item?.inLibrary != false) return
   OutlinedButton(onClick = {
     scope.launch {
-      library.addToLibrary(itemKey)
-      snackbar.showSnackbar("Added $title to your library")
+      val copying = library.addToLibrary(itemKey)
+      snackbar.showSnackbar(addedText(title, copying))
     }
   }) { Text("Add to library") }
 }

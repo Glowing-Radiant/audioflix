@@ -70,6 +70,7 @@ import app.audioflix.ui.LocalSnackbar
 import app.audioflix.ui.browse.Loading
 import app.audioflix.ui.browse.limitReachedText
 import app.audioflix.ui.formatDuration
+import app.audioflix.ui.library.addedText
 import app.audioflix.ui.library.downloadPercent
 import app.audioflix.ui.library.kindLabel
 import app.audioflix.ui.library.listeningSummary
@@ -152,8 +153,8 @@ class ItemDetailViewModel(private val container: AppContainer, val itemKey: Stri
 
   /** Keeps a title that was only streamed in the library. */
   fun addToLibrary(onMessage: (String) -> Unit) = viewModelScope.launch {
-    container.library.addToLibrary(itemKey)
-    entry.value?.item?.title?.let { onMessage("Added $it to your library") }
+    val copying = container.library.addToLibrary(itemKey)
+    entry.value?.item?.title?.let { onMessage(addedText(it, copying)) }
   }
 
   fun setFinished(finished: Boolean) = viewModelScope.launch { container.library.setFinished(itemKey, finished) }
