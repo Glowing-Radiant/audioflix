@@ -25,7 +25,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -33,7 +33,9 @@
             </intent-filter>
             <!--
               "Open with": audio files play straight away without joining the library, zips of
-              audio are checked, unpacked and added to the library.
+              audio are checked, unpacked and added to the library. singleTask above sends a file
+              opened from another app to the AudioFlix already running, instead of a second copy
+              of it in that app's task, which would miss what happened to the file.
             -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
