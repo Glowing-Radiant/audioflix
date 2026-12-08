@@ -2,6 +2,7 @@ package app.audioflix.player
 
 import android.content.ComponentName
 import android.content.Context
+import android.net.Uri
 import android.os.Bundle
 import androidx.core.net.toUri
 import androidx.media3.common.C
@@ -13,6 +14,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import app.audioflix.data.LibraryRepository
 import app.audioflix.data.Settings
+import app.audioflix.data.Track
+import app.audioflix.provider.CatalogProvider
 import app.audioflix.download.MediaInstaller
 import app.audioflix.provider.ProviderRegistry
 import java.io.File
@@ -45,8 +48,10 @@ data class PlayerUiState(
   val partTitle: String = "",
   /** What a track is called: "chapter", "episode" or "track". */
   val trackNoun: String = "episode",
+  /** The title whose preview is playing, when it's a preview rather than the title itself. */
+  val previewOf: String? = null,
 ) {
-  val hasMedia: Boolean get() = itemKey != null
+  val hasMedia: Boolean get() = itemKey != null || previewOf != null
 }
 
 /** The app's handle on [PlaybackService]: loads library items and exposes playback state. */
@@ -108,11 +113,7 @@ class PlayerConnection(
       val noun = entry.trackNoun
       val severalFiles = entry.hasSeveralFiles
       val items = tracks.map { t ->
-        // Downloaded files play from the phone; the rest stream from the provider.
-        val local = File(dir, t.relativePath)
-        val uri = local.takeIf { it.exists() }?.toUri()
-          ?: t.remoteFileId?.let { provider.streamUrl(it) }?.toUri()
-          ?: local.toUri()
+        val uri = trackUri(dir, provider, t) ?: File(dir, t.relativePath).toUri()
         MediaItem.Builder()
           .setMediaId(MediaIds.of(itemKey, t.index))
           .setUri(uri)
@@ -147,6 +148,28 @@ class PlayerConnection(
     c.setPlaybackSpeed(settings.playbackSpeed.value)
     c.play()
     true
+  }
+
+  /** Plays [file], the preview of [itemKey] (called [title]), at normal speed and without keeping progress. */
+  fun playPreview(itemKey: String, title: String, file: File) {
+    scope.launch(Dispatchers.Main) {
+      val c = controller()
+      val uri = file.toUri()
+      val label = "Preview of $title"
+      c.setMediaItem(
+        MediaItem.Builder()
+          .setMediaId(MediaIds.preview(itemKey))
+          .setUri(uri)
+          .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+          .setMediaMetadata(
+            MediaMetadata.Builder().setTitle(label).setAlbumTitle(label).setArtist(title).build(),
+          )
+          .build(),
+      )
+      c.prepare()
+      c.setPlaybackSpeed(1f)
+      c.play()
+    }
   }
 
   fun togglePlayPause() = withController { if (it.isPlaying) it.pause() else it.play() }
@@ -216,6 +239,7 @@ class PlayerConnection(
       error = p.playerError?.let(::describe),
       partTitle = meta.subtitle?.toString().orEmpty(),
       trackNoun = meta.extras?.getString(EXTRA_TRACK_NOUN) ?: "episode",
+      previewOf = MediaIds.previewOf(p.currentMediaItem?.mediaId),
     )
   }
 
@@ -235,3 +259,11 @@ class PlayerConnection(
 }
 
 private const val EXTRA_TRACK_NOUN = "audioflix.trackNoun"
+
+/**
+ * Where [track] plays from: downloaded files from the phone ([dir] is the title's folder), the rest
+ * streamed from [provider]. Null when it's neither on the phone nor streamable.
+ */
+fun trackUri(dir: File, provider: CatalogProvider, track: Track): Uri? =
+  File(dir, track.relativePath).takeIf { it.exists() }?.toUri()
+    ?: track.remoteFileId?.let { provider.streamUrl(it) }?.toUri()

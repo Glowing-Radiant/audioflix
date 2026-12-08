@@ -64,6 +64,8 @@ import app.audioflix.data.LibraryItemWithTracks
 import app.audioflix.data.Track
 import app.audioflix.download.MediaInstaller
 import app.audioflix.player.PlayerUiState
+import app.audioflix.preview.PreviewException
+import app.audioflix.preview.PreviewMaker
 import app.audioflix.provider.FolderProvider
 import app.audioflix.ui.folders.errorMessage
 import app.audioflix.ui.LocalSnackbar
@@ -77,12 +79,20 @@ import app.audioflix.ui.library.listeningSummary
 import app.audioflix.ui.library.statusSummary
 import app.audioflix.ui.spokenDuration
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** Making a title's preview. */
+sealed interface PreviewState {
+  data object Idle : PreviewState
+  data class Working(val step: String, val fraction: Float) : PreviewState
+  data class Failed(val message: String) : PreviewState
+}
 
 sealed interface ReloadState {
   data object Idle : ReloadState
@@ -101,6 +111,49 @@ class ItemDetailViewModel(private val container: AppContainer, val itemKey: Stri
   fun play(trackIndex: Int? = null) = container.player.play(itemKey, trackIndex)
 
   fun togglePlayPause() = container.player.togglePlayPause()
+
+  private val _preview = MutableStateFlow<PreviewState>(PreviewState.Idle)
+  val preview: StateFlow<PreviewState> = _preview.asStateFlow()
+
+  private val _hasPreview = MutableStateFlow(container.previews.saved(itemKey) != null)
+
+  /** Whether a preview was made before, so a new one with different moments can be asked for. */
+  val hasPreview: StateFlow<Boolean> = _hasPreview.asStateFlow()
+
+  private var previewJob: Job? = null
+
+  /**
+   * Plays the title's preview, making it first if there's none or [fresh] asks for a new one, then
+   * calls [onPlaying]. Leaving the page stops making it.
+   */
+  fun playPreview(fresh: Boolean, onPlaying: () -> Unit) {
+    if (previewJob?.isActive == true) return
+    val title = entry.value?.item?.title ?: return
+    previewJob = viewModelScope.launch {
+      _preview.value = PreviewState.Working(PreviewMaker.LISTENING, 0f)
+      _preview.value = try {
+        val file = container.previews.make(itemKey, fresh) { step, fraction ->
+          _preview.value = PreviewState.Working(step, fraction)
+        }
+        _hasPreview.value = true
+        container.player.playPreview(itemKey, title, file)
+        onPlaying()
+        PreviewState.Idle
+      } catch (e: CancellationException) {
+        _preview.value = PreviewState.Idle
+        throw e
+      } catch (e: PreviewException) {
+        PreviewState.Failed(e.message.orEmpty())
+      } catch (e: Exception) {
+        PreviewState.Failed("Couldn't make a preview. ${errorMessage(e)}")
+      }
+    }
+  }
+
+  fun stopPreview() {
+    previewJob?.cancel()
+    _preview.value = PreviewState.Idle
+  }
 
   fun retry() = viewModelScope.launch { container.library.retry(itemKey) }
 
@@ -421,6 +474,7 @@ private fun Header(
         }
         if (isCurrent) OutlinedButton(onClick = onOpenPlayer) { Text("Open player") }
       }
+      PreviewControls(viewModel, onOpenPlayer)
     }
 
     if (sourceFolder != null) {
@@ -491,6 +545,43 @@ private fun Header(
     }
   }
   HorizontalDivider()
+}
+
+/** Playing the title's trailer-style preview, and how making it is going. */
+@Composable
+private fun PreviewControls(viewModel: ItemDetailViewModel, onOpenPlayer: () -> Unit) {
+  val state by viewModel.preview.collectAsStateWithLifecycle()
+  val hasPreview by viewModel.hasPreview.collectAsStateWithLifecycle()
+  Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (state is PreviewState.Working) {
+      OutlinedButton(onClick = viewModel::stopPreview) { Text("Stop making the preview") }
+    } else {
+      OutlinedButton(onClick = { viewModel.playPreview(fresh = false, onOpenPlayer) }) { Text("Play preview") }
+      if (hasPreview) {
+        TextButton(onClick = { viewModel.playPreview(fresh = true, onOpenPlayer) }) { Text("New preview") }
+      }
+    }
+  }
+  if (!hasPreview && state == PreviewState.Idle) {
+    Text(
+      "A trailer of about a minute, cut from the title's most dramatic moments, with effects.",
+      style = MaterialTheme.typography.bodySmall,
+    )
+  }
+  // Said as it changes: each step of making the preview, or why it couldn't be made.
+  Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    when (val current = state) {
+      PreviewState.Idle -> {}
+      is PreviewState.Working -> {
+        Text(current.step, style = MaterialTheme.typography.bodyMedium)
+        LinearProgressIndicator(
+          progress = { current.fraction },
+          modifier = Modifier.fillMaxWidth().clearAndSetSemantics { },
+        )
+      }
+      is PreviewState.Failed -> Text(current.message, color = MaterialTheme.colorScheme.error)
+    }
+  }
 }
 
 /** The folder a track's file is in, within the title: "" for the title's own folder. */

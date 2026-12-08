@@ -224,12 +224,22 @@ class PlaybackService : MediaSessionService() {
   }
 }
 
-/** Media ids are "<library key>#<track index>". */
+/**
+ * Media ids are "<library key>#<track index>". A title's preview is "preview|<library key>": it
+ * isn't a track, so no listening progress is kept for it.
+ */
 object MediaIds {
+  private const val PREVIEW = "preview|"
+
   fun of(itemKey: String, index: Int) = "$itemKey#$index"
 
+  fun preview(itemKey: String) = PREVIEW + itemKey
+
+  /** The title whose preview [mediaId] is, or null when it isn't a preview. */
+  fun previewOf(mediaId: String?): String? = mediaId?.takeIf { it.startsWith(PREVIEW) }?.removePrefix(PREVIEW)
+
   fun parse(mediaId: String?): Pair<String, Int>? {
-    if (mediaId == null) return null
+    if (mediaId == null || mediaId.startsWith(PREVIEW)) return null
     val hash = mediaId.lastIndexOf('#')
     if (hash <= 0) return null
     val index = mediaId.substring(hash + 1).toIntOrNull() ?: return null

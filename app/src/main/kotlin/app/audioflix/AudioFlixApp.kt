@@ -16,6 +16,7 @@ import app.audioflix.net.PersistentCookieJar
 import app.audioflix.net.createApiClient
 import app.audioflix.net.createHttpClient
 import app.audioflix.player.PlayerConnection
+import app.audioflix.preview.PreviewMaker
 import app.audioflix.provider.ProviderRegistry
 import app.audioflix.provider.audiovault.AudioVaultProvider
 import app.audioflix.provider.gdrive.GoogleDriveProvider
@@ -95,6 +96,9 @@ class AppContainer(context: Context) {
       StandaloneDatabaseProvider(context),
     )
   }
+
+  /** Trailer-style previews of titles. */
+  val previews = PreviewMaker(context, library, providers, httpClient)
 
   val updates = UpdateManager(context, settings, apiClient, appScope)
 

@@ -20,6 +20,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -157,6 +158,9 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
         state.itemKey?.let { key -> OutlinedButton(onClick = { onOpenItem(key) }) { Text("${noun.replaceFirstChar(Char::uppercase)}s and details") } }
       }
       state.itemKey?.let { AddToLibraryButton(it, state.itemTitle) }
+      state.previewOf?.let { key ->
+        Button(onClick = { player.play(key) }) { Text("Play the full title") }
+      }
       Spacer(Modifier.height(8.dp))
     }
   }
