@@ -9,6 +9,8 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-09
+
 ### Added
 - Previews: a title's page has Play preview, which plays a trailer of under a minute cut from the title's most dramatic moments. A rumble opens it, whooshes and echoes carry each cut, a boom lands on the strongest moment, tension builds before the last one, and a final hit rings out. It skips the opening and the last part of the title, so there are no spoilers.
 - A preview is kept once it's made, so playing it again starts at once. New preview picks different moments. Previews don't change where you left off in the title, and Play the full title on the player starts the title itself.
