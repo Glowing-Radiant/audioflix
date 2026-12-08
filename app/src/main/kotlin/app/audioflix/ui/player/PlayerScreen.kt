@@ -4,6 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -24,6 +26,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +58,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.container
+import app.audioflix.data.Leveling
+import app.audioflix.data.SoundPreset
+import app.audioflix.data.SoundProfile
 import app.audioflix.ui.LocalSnackbar
 import kotlinx.coroutines.launch
 import app.audioflix.player.PlaybackService
@@ -67,9 +73,9 @@ private val speeds = listOf(0.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
 
 private fun speedLabel(speed: Float) = if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
-fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
+fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit, onOpenSoundSettings: () -> Unit) {
   val player = LocalContext.current.container.player
   val state by player.state.collectAsStateWithLifecycle()
 
@@ -152,8 +158,12 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit) {
         }
       }
 
-      Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+      ) {
         SpeedButton(state.speed, onSelect = player::setSpeed)
+        SoundButton(onOpenSoundSettings)
         state.itemKey?.let { key -> OutlinedButton(onClick = { onOpenItem(key) }) { Text("${noun.replaceFirstChar(Char::uppercase)}s and details") } }
       }
       state.itemKey?.let { AddToLibraryButton(it, state.itemTitle) }
@@ -227,6 +237,56 @@ private fun SpeedButton(speed: Float, onSelect: (Float) -> Unit) {
           modifier = if (s == speed) Modifier.semantics { stateDescription = "Current" } else Modifier,
         )
       }
+    }
+  }
+}
+
+/** The sound for the output in use (phone speaker or headphones), changeable without leaving the player. */
+@Composable
+private fun SoundButton(onOpenSettings: () -> Unit) {
+  val container = LocalContext.current.container
+  val output by container.audioOutput.output.collectAsStateWithLifecycle()
+  val sound by container.settings.sound.collectAsStateWithLifecycle()
+  val profile = sound[output]
+  var open by remember { mutableStateOf(false) }
+
+  fun update(changed: SoundProfile) {
+    container.settings.setSound(output, changed)
+    open = false
+  }
+
+  @Composable
+  fun Choice(label: String, selected: Boolean, onClick: () -> Unit) = DropdownMenuItem(
+    text = { Text(label) },
+    leadingIcon = if (selected) ({ Icon(Icons.Filled.Check, contentDescription = null) }) else null,
+    onClick = onClick,
+    modifier = if (selected) Modifier.semantics { stateDescription = "Current" } else Modifier,
+  )
+
+  Box {
+    TextButton(
+      onClick = { open = true },
+      modifier = Modifier.semantics {
+        contentDescription = "Sound for ${output.label.lowercase()}: ${profile.summary}"
+      },
+    ) { Text("Sound") }
+    DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+      SoundPreset.forOutput(output).forEach { preset ->
+        Choice(preset.label, preset == profile.preset) { update(profile.choose(preset)) }
+      }
+      HorizontalDivider()
+      Leveling.entries.forEach { leveling ->
+        val label = if (leveling == Leveling.OFF) "Volume leveling off" else "${leveling.label} volume leveling"
+        Choice(label, leveling == profile.leveling) { update(profile.copy(leveling = leveling)) }
+      }
+      HorizontalDivider()
+      DropdownMenuItem(
+        text = { Text("Sound settings") },
+        onClick = {
+          open = false
+          onOpenSettings()
+        },
+      )
     }
   }
 }

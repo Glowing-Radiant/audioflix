@@ -46,6 +46,41 @@ class Settings(private val prefs: SharedPreferences) {
     _autoRewind.value = value
   }
 
+  private val _sound = MutableStateFlow(
+    SoundSettings(speaker = loadSound(SoundOutput.SPEAKER), headphones = loadSound(SoundOutput.HEADPHONES)),
+  )
+
+  /** The equalizer and volume leveling, for the phone speaker and for headphones. */
+  val sound: StateFlow<SoundSettings> = _sound.asStateFlow()
+
+  fun setSound(output: SoundOutput, profile: SoundProfile) {
+    val key = KEY_SOUND + output.name.lowercase()
+    prefs.edit()
+      .putString("$key.preset", profile.preset.name)
+      .putString("$key.custom", SoundProfile.formatGains(profile.customGainsDb))
+      .putBoolean("$key.customCutsBass", profile.customCutsDeepBass)
+      .putString("$key.leveling", profile.leveling.name)
+      .apply()
+    _sound.value = _sound.value.with(output, profile)
+  }
+
+  private fun loadSound(output: SoundOutput): SoundProfile {
+    val key = KEY_SOUND + output.name.lowercase()
+    val preset = prefs.getString("$key.preset", null)
+      ?.let { saved -> SoundPreset.entries.firstOrNull { it.name == saved } }
+      ?.takeIf { it in SoundPreset.forOutput(output) }
+      ?: SoundPreset.OFF
+    return SoundProfile(
+      preset = preset,
+      customGainsDb = SoundProfile.parseGains(prefs.getString("$key.custom", null)),
+      // The phone speaker can't play deep bass, so its custom setting cuts it unless turned off.
+      customCutsDeepBass = prefs.getBoolean("$key.customCutsBass", output == SoundOutput.SPEAKER),
+      leveling = prefs.getString("$key.leveling", null)
+        ?.let { saved -> Leveling.entries.firstOrNull { it.name == saved } }
+        ?: Leveling.OFF,
+    )
+  }
+
   private val _updateConnections = MutableStateFlow(
     prefs.getInt(KEY_UPDATE_CONNECTIONS, UpdateConnections.DEFAULT).let { saved ->
       saved.takeIf { it in UpdateConnections.CHOICES } ?: UpdateConnections.DEFAULT
@@ -94,6 +129,7 @@ class Settings(private val prefs: SharedPreferences) {
     const val KEY_REWIND_SHORT = "player.rewind.shortSeconds"
     const val KEY_REWIND_LONG = "player.rewind.longSeconds"
     const val KEY_REWIND_AFTER = "player.rewind.longPauseMinutes"
+    const val KEY_SOUND = "player.sound."
   }
 }
 

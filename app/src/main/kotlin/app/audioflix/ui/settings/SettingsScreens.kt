@@ -58,6 +58,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.container
 import app.audioflix.data.AutoRewind
+import app.audioflix.data.SoundOutput
 import app.audioflix.data.UpdateConnections
 import app.audioflix.provider.CatalogProvider
 import app.audioflix.provider.FolderProvider
@@ -75,6 +76,7 @@ import kotlinx.coroutines.withContext
 /** The pages of Settings. Sources have one page each, named "source:<provider id>". */
 object SettingsSection {
   const val PLAYBACK = "playback"
+  const val SOUND = "sound"
   const val DOWNLOADS = "downloads"
   const val UPDATES = "updates"
   private const val SOURCE = "source:"
@@ -84,13 +86,14 @@ object SettingsSection {
   fun providerIdOf(section: String): String? = section.takeIf { it.startsWith(SOURCE) }?.removePrefix(SOURCE)
 }
 
-/** Settings, by category: playback, downloads, each source, and app updates. */
+/** Settings, by category: playback, sound, downloads, each source, and app updates. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onOpenSection: (String) -> Unit) {
   val container = LocalContext.current.container
   val rewind by container.settings.autoRewind.collectAsStateWithLifecycle()
   val wifiOnly by container.settings.wifiOnly.collectAsStateWithLifecycle()
+  val sound by container.settings.sound.collectAsStateWithLifecycle()
   val updateState by container.updates.state.collectAsStateWithLifecycle()
 
   Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
@@ -103,6 +106,11 @@ fun SettingsScreen(onOpenSection: (String) -> Unit) {
           "Auto-rewind off"
         },
         onClick = { onOpenSection(SettingsSection.PLAYBACK) },
+      )
+      Category(
+        title = "Sound",
+        summary = SoundOutput.entries.joinToString(". ") { "${it.label}: ${sound[it].summary}" },
+        onClick = { onOpenSection(SettingsSection.SOUND) },
       )
       Category(
         title = "Downloads and storage",
@@ -163,6 +171,7 @@ fun SettingsSectionScreen(section: String, onBack: () -> Unit, onOpenUpdate: () 
       SettingsPage(provider.displayName, onBack) { ProviderSettings(provider) }
     }
     section == SettingsSection.PLAYBACK -> SettingsPage("Playback", onBack) { PlaybackSettings() }
+    section == SettingsSection.SOUND -> SettingsPage("Sound", onBack) { SoundSettingsPage() }
     section == SettingsSection.DOWNLOADS -> SettingsPage("Downloads and storage", onBack) { DownloadSettings() }
     else -> SettingsPage("App updates", onBack) { UpdateSettings(onOpenUpdate) }
   }
@@ -457,7 +466,7 @@ private fun SupportLinks(provider: CatalogProvider) {
 
 /** A setting that's on or off: the whole row is one switch for TalkBack, read with its description. */
 @Composable
-private fun SwitchRow(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
   Row(
     Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
     verticalAlignment = Alignment.CenterVertically,
@@ -471,7 +480,7 @@ private fun SwitchRow(title: String, description: String, checked: Boolean, onCh
 }
 
 @Composable
-private fun Heading(text: String, modifier: Modifier = Modifier) {
+internal fun Heading(text: String, modifier: Modifier = Modifier) {
   Text(
     text,
     style = MaterialTheme.typography.titleMedium,

@@ -221,6 +221,7 @@ fun AppRoot() {
                 backStack.removeLastOrNull()
                 if ((backStack.lastOrNull() as? DetailKey)?.itemKey != itemKey) backStack.add(DetailKey(itemKey))
               },
+              onOpenSoundSettings = { backStack.add(SettingsSectionKey(SettingsSection.SOUND)) },
             )
           }
         },
