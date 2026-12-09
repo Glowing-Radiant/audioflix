@@ -15,6 +15,13 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 - A Sound button on the player switches the equalizer and volume leveling for whatever you're listening through, without leaving the player.
 - The equalizer and volume leveling are off until you turn them on, so AudioFlix sounds as it did until you choose otherwise.
 
+### Changed
+- Shorts play straight from your downloaded titles instead of from copies, so they take no storage and the Space for shorts setting is gone. Shorts are ready about three times sooner: about 30 are kept ready while Shorts is on, and new ones arrive in seconds as you swipe.
+- Shorts are always evened out in volume, with gentle volume leveling unless you've chosen strong, so one short isn't much louder than the last.
+
+### Fixed
+- Continue from here on a short now starts the title right where the short was. In some MP3 titles it could start a few seconds away. Previews and shorts also now cut exactly where they mean to in those titles.
+
 ## [0.11.0] - 2026-12-09
 
 ### Added

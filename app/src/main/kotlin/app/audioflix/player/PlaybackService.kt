@@ -23,6 +23,8 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.audioflix.MainActivity
 import app.audioflix.container
+import app.audioflix.data.Leveling
+import app.audioflix.shorts.ShortsWhoosh
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineStart
@@ -30,7 +32,10 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -49,6 +54,11 @@ class PlaybackService : MediaSessionService() {
   private var saveLoop: Job? = null
   private val writeLock = Mutex()
   private val sound = SoundProcessor()
+
+  /** A short is playing: it fades in and out, and is leveled. */
+  private val playingShort = MutableStateFlow(false)
+  private var fader: Job? = null
+  private val whoosh by lazy { ShortsWhoosh(this, scope) }
 
   /** Where the current track was last seen, so it can be saved after the player moved on. */
   private var lastMediaId: String? = null
@@ -78,6 +88,9 @@ class PlaybackService : MediaSessionService() {
       .build()
     player.addListener(progressListener)
     scope.launch { container.settings.shorts.collect { pauseAfterShort() } }
+    scope.launch {
+      container.settings.shorts.map { it.enabled && it.whoosh }.distinctUntilChanged().collect { if (it) whoosh.prepare() }
+    }
 
     val openApp = PendingIntent.getActivity(
       this,
@@ -102,12 +115,18 @@ class PlaybackService : MediaSessionService() {
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
-  /** The equalizer and volume leveling for the phone speaker or headphones, whichever is in use. */
+  /**
+   * The equalizer and volume leveling for the phone speaker or headphones, whichever is in use.
+   * Shorts come from different titles, recorded at different levels, so they're always leveled,
+   * at least gently.
+   */
   private fun applySoundSettings() {
     val settings = container.settings.sound
     val output = container.audioOutput.output
-    sound.profile = settings.value[output.value]
-    scope.launch { combine(settings, output) { s, o -> s[o] }.collect { sound.profile = it } }
+    fun profile(sound: app.audioflix.data.SoundSettings, output: app.audioflix.data.SoundOutput, short: Boolean) =
+      sound[output].let { if (short && it.leveling == Leveling.OFF) it.copy(leveling = Leveling.GENTLE) else it }
+    sound.profile = profile(settings.value, output.value, playingShort.value)
+    scope.launch { combine(settings, output, playingShort, ::profile).collect { sound.profile = it } }
   }
 
   /** Adds the sound settings to the audio path, ahead of the speed change. */
@@ -141,6 +160,7 @@ class PlaybackService : MediaSessionService() {
     snapshot()
     save()
     saveLoop?.cancel()
+    whoosh.release()
     session?.run {
       player.release()
       release()
@@ -175,6 +195,10 @@ class PlaybackService : MediaSessionService() {
       }
       lastMediaId = mediaItem?.mediaId
       pauseAfterShort()
+      val short = MediaIds.shortOf(mediaItem?.mediaId) != null
+      playingShort.value = short
+      if (short && player.playWhenReady && container.settings.shorts.value.whoosh) whoosh.play()
+      fadeShort()
       pausedAt = null
       lastPositionMs = player.currentPosition
       lastDurationMs = player.duration.coerceAtLeast(0)
@@ -182,6 +206,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
+      fadeShort()
       if (isPlaying) {
         container.audioOutput.refresh()
         rewindAfterPause()
@@ -205,11 +230,43 @@ class PlaybackService : MediaSessionService() {
       reason: Int,
     ) {
       if (reason == Player.DISCONTINUITY_REASON_SEEK) {
+        fadeShort()
         pausedAt = null
         snapshot()
         save()
       }
     }
+  }
+
+  /**
+   * A short fades in over its first moments and out over its last, by the player's volume, which
+   * is otherwise left at full.
+   */
+  private fun fadeShort() {
+    fun isShort() = MediaIds.shortOf(player.currentMediaItem?.mediaId) != null
+    if (!isShort()) {
+      fader?.cancel()
+      fader = null
+      player.volume = 1f
+      return
+    }
+    player.volume = shortVolume()
+    if (fader?.isActive == true || !player.isPlaying) return
+    fader = scope.launch {
+      while (isActive && player.isPlaying && isShort()) {
+        player.volume = shortVolume()
+        delay(FADE_STEP_MS)
+      }
+      if (!isShort()) player.volume = 1f
+    }
+  }
+
+  private fun shortVolume(): Float {
+    val position = player.currentPosition
+    val length = player.duration
+    var level = (position.toFloat() / FADE_IN_MS).coerceIn(0f, 1f)
+    if (length > 0) level = minOf(level, ((length - position).toFloat() / FADE_OUT_MS).coerceIn(0f, 1f))
+    return level * level
   }
 
   /** Shorts pause when each ends, unless the next should play by itself. */
@@ -258,6 +315,9 @@ class PlaybackService : MediaSessionService() {
     const val SEEK_BACK_MS = 10_000L
     const val SEEK_FORWARD_MS = 30_000L
     private const val SAVE_EVERY_SECONDS = 5
+    private const val FADE_IN_MS = 400f
+    private const val FADE_OUT_MS = 1_500f
+    private const val FADE_STEP_MS = 25L
   }
 }
 

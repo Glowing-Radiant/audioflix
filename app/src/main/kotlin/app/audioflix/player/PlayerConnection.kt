@@ -213,12 +213,19 @@ class PlayerConnection(
     if (c.mediaItemCount > index + 1) c.removeMediaItems(index + 1, c.mediaItemCount)
   }
 
+  /** A short plays as a slice of its title's file. */
   private fun shortItem(short: ShortClip): MediaItem {
-    val uri = short.file.toUri()
+    val uri = short.source.toUri()
     return MediaItem.Builder()
       .setMediaId(MediaIds.short(short.id))
       .setUri(uri)
       .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+      .setClippingConfiguration(
+        MediaItem.ClippingConfiguration.Builder()
+          .setStartPositionMs(short.sourceStartMs)
+          .setEndPositionMs(short.sourceStartMs + short.lengthMs)
+          .build(),
+      )
       .setMediaMetadata(
         MediaMetadata.Builder()
           .setTitle(short.title)

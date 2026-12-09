@@ -28,7 +28,6 @@ fun ShortsSettingsPage() {
   val container = LocalContext.current.container
   val settings = container.settings
   val shorts by settings.shorts.collectAsStateWithLifecycle()
-  val feed by container.shorts.state.collectAsStateWithLifecycle()
   var forgotten by remember { mutableStateOf(false) }
 
   SwitchRow(
@@ -97,22 +96,6 @@ fun ShortsSettingsPage() {
   )
 
   HorizontalDivider()
-  Heading("Storage")
-  DropdownSelector(
-    label = "Space for shorts",
-    options = ShortsSettings.STORAGE_CHOICES,
-    selected = shorts.storageMb,
-    optionLabel = ::storageSize,
-    onSelect = { settings.setShorts(shorts.copy(storageMb = it)) },
-    modifier = Modifier.fillMaxWidth(),
-  )
-  Text(
-    "Shorts are kept between visits. When they take more than this, the ones you've heard are " +
-      "removed, oldest first. Using ${storageUsed(feed.bytes)} now.",
-    style = MaterialTheme.typography.bodySmall,
-  )
-
-  HorizontalDivider()
   Heading("Learning")
   SwitchRow(
     title = "Learn what you like",
@@ -131,18 +114,6 @@ fun ShortsSettingsPage() {
       style = MaterialTheme.typography.bodyMedium,
       modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )
-  }
-}
-
-/** "100 MB", "1 GB". */
-internal fun storageSize(mb: Int): String = if (mb >= 1000 && mb % 1000 == 0) "${mb / 1000} GB" else "$mb MB"
-
-private fun storageUsed(bytes: Long): String {
-  val mb = bytes.toDouble() / ShortsSettings.MEGABYTE
-  return when {
-    bytes == 0L -> "nothing"
-    mb < 1 -> "under 1 MB"
-    else -> "${mb.toInt()} MB"
   }
 }
 

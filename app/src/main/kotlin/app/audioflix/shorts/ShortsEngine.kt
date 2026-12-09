@@ -5,20 +5,13 @@ import android.net.Uri
 import android.os.PowerManager
 import android.os.Process
 import android.util.Log
-import app.audioflix.audio.AUDIO_RATE
-import app.audioflix.audio.AacWriter
 import app.audioflix.audio.AudioReader
-import app.audioflix.audio.Edits
-import app.audioflix.audio.Pcm
-import app.audioflix.audio.Stereo
-import app.audioflix.audio.framesOf
 import app.audioflix.data.DownloadStatus
 import app.audioflix.data.LibraryItemWithTracks
 import app.audioflix.data.LibraryRepository
 import app.audioflix.data.Settings
 import app.audioflix.data.ShortsSettings
 import app.audioflix.player.PlayerConnection
-import app.audioflix.preview.TrailerFx
 import java.io.File
 import java.io.IOException
 import java.util.UUID
@@ -42,10 +35,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
-/** A short in the feed: a clip of [title], from [positionMs] into track [trackIndex]. */
+/**
+ * A short in the feed: [lengthMs] of [title], from [positionMs] into track [trackIndex]. It isn't
+ * a file of its own: the player plays that stretch of the track's file, [source], from
+ * [sourceStartMs] (where the track starts in its file, plus [positionMs]).
+ */
 data class ShortClip(
   val id: String,
-  val file: File,
+  val source: File,
+  val sourceStartMs: Long,
   val itemKey: String,
   val title: String,
   val trackIndex: Int,
@@ -53,8 +51,6 @@ data class ShortClip(
   val lengthMs: Long,
   /** Where it's from, said for the listener: "Episode 4, about 20 minutes in". */
   val fromText: String,
-  /** The size of [file]. */
-  val bytes: Long = 0,
 )
 
 /** Why there are no shorts to play. */
@@ -78,15 +74,16 @@ data class ShortsState(
   /** The feed can grow by another short. */
   val canGrow: Boolean get() = problem == null
 
-  /** Space the shorts take on the phone. */
-  val bytes: Long get() = shorts.sumOf { it.bytes }
+  /** Shorts made and not heard yet. */
+  val ready: Int get() = shorts.size - (played + 1)
 }
 
 /**
- * The Shorts feed: clips of about a minute from random downloaded titles, made lazily, a couple
- * ahead of the one playing, never in bulk. It picks titles by what's been learned and what played
- * lately, finds a lively scene that starts and ends in a pause, and learns from what's skipped and
- * what's listened to the end.
+ * The Shorts feed: stretches of about a minute from random downloaded titles, played straight from
+ * the titles' files. While Shorts is on, [READY] are kept ready in the background; past that,
+ * they're made a couple ahead of the one playing. It picks titles by what's been learned and what
+ * played lately, finds a lively scene that starts and ends in a pause, and learns from what's
+ * skipped and what's listened to the end.
  */
 class ShortsEngine(
   private val context: Context,
@@ -96,8 +93,7 @@ class ShortsEngine(
   private val client: OkHttpClient,
   private val scope: CoroutineScope,
 ) {
-  private val dir = File(context.cacheDir, "shorts")
-  private val shelf = ShortsShelf(dir)
+  private val shelf = ShortsShelf(File(context.filesDir, "shorts-feed.json"))
   private val memory = ShortsMemory(File(context.filesDir, "shorts.json"))
   private val random = Random(System.nanoTime())
 
@@ -109,7 +105,7 @@ class ShortsEngine(
   /** At least this many shorts: [AHEAD] past the one playing, or one ready to play. */
   private var target = 0
 
-  /** Fill the storage chosen in settings with shorts not heard yet, beyond [target]. */
+  /** Keep [READY] shorts not heard yet, beyond [target]. */
   private var filling = false
 
   /** Shorts are made on one thread of low priority, so they don't slow the app or playback. */
@@ -133,7 +129,11 @@ class ShortsEngine(
 
   init {
     scope.launch(Dispatchers.Main) {
-      val (shorts, played) = withContext(Dispatchers.IO) { shelf.load() }
+      val (shorts, played) = withContext(Dispatchers.IO) {
+        // Shorts were once audio files of their own, kept here.
+        File(context.cacheDir, "shorts").deleteRecursively()
+        shelf.load()
+      }
       _state.value = _state.value.copy(shorts = shorts, played = played)
       loaded.complete(Unit)
       trim()
@@ -148,14 +148,8 @@ class ShortsEngine(
       settings.shorts.map { it.feed }.distinctUntilChanged().drop(1).collect { whenLoaded(::dropUpcoming) }
     }
     scope.launch(Dispatchers.Main) {
-      settings.shorts.map { it.storageMb }.distinctUntilChanged().drop(1).collect {
-        trim()
-        topUp()
-      }
-    }
-    scope.launch(Dispatchers.Main) {
-      // While Shorts is on, fill its storage with shorts, so opening the tab plays at once and
-      // swiping rarely waits. Not right as the app starts, though: that's for the app itself.
+      // While Shorts is on, keep shorts ready, so opening the tab plays at once and swiping rarely
+      // waits. Not right as the app starts, though: that's for the app itself.
       var first = true
       settings.shorts.map { it.enabled }.distinctUntilChanged().collect { enabled ->
         if (!enabled) return@collect
@@ -217,8 +211,8 @@ class ShortsEngine(
   }
 
   /**
-   * Makes shorts not heard yet until they fill the storage chosen in settings: at least one ready
-   * for when Shorts opens. Past that, shorts are made as the listener swipes.
+   * Makes shorts not heard yet until [READY] are waiting: at least one for when Shorts opens. Past
+   * that, shorts are made as the listener swipes.
    */
   private fun topUp() = whenLoaded {
     if (!settings.shorts.value.enabled || _state.value.problem != null) return@whenLoaded
@@ -227,12 +221,10 @@ class ShortsEngine(
     fill()
   }
 
-  /** Room for another short in the storage chosen, and the phone isn't saving battery. */
+  /** Fewer than [READY] shorts are waiting, and the phone isn't saving battery. */
   private fun roomForMore(state: ShortsState): Boolean {
-    val feed = settings.shorts.value
-    if (!feed.enabled || power?.isPowerSaveMode == true) return false
-    val average = if (state.shorts.isEmpty()) feed.clipSeconds * BIT_RATE / 8L else state.bytes / state.shorts.size
-    return state.bytes + average <= feed.storageMb * ShortsSettings.MEGABYTE
+    if (!settings.shorts.value.enabled || power?.isPowerSaveMode == true) return false
+    return state.ready < READY
   }
 
   /** Runs [block] on the main thread once the kept shorts are loaded. */
@@ -248,25 +240,20 @@ class ShortsEngine(
   }
 
   /**
-   * Keeps the shorts within the storage chosen in settings, removing those already heard, oldest
-   * first. Only between visits: while shorts play, the player holds the feed as it is.
+   * Keeps the last [HEARD_KEPT] shorts heard, to swipe back to, and forgets older ones. Only
+   * between visits: while shorts play, the player holds the feed as it is.
    */
   private fun trim() = whenLoaded {
     if (playerIndex() != null) return@whenLoaded
     val state = _state.value
-    val limit = settings.shorts.value.storageMb * ShortsSettings.MEGABYTE
-    var total = state.bytes
-    var drop = 0
-    while (total > limit && drop <= state.played) total -= state.shorts[drop++].bytes
-    if (drop == 0) return@whenLoaded
-    val gone = state.shorts.take(drop)
+    val drop = state.played + 1 - HEARD_KEPT
+    if (drop <= 0) return@whenLoaded
     _state.value = state.copy(shorts = state.shorts.drop(drop), played = state.played - drop)
     target = maxOf(0, target - drop)
     playWhenMade = playWhenMade?.minus(drop)?.takeIf { it >= 0 }
-    scope.launch(Dispatchers.IO) { gone.forEach { it.file.delete() } }
   }
 
-  /** Makes shorts one at a time until there are [target] of them, or the storage is full. */
+  /** Makes shorts one at a time until there are [target] of them, and [READY] waiting. */
   private fun fill() {
     if (maker?.isActive == true) return
     // State changes stay on the main thread; making a short moves to a background one.
@@ -312,7 +299,6 @@ class ShortsEngine(
     val played = maxOf(playerIndex() ?: -1, _state.value.played)
     val keep = played + 1
     val shorts = _state.value.shorts
-    shorts.drop(keep).forEach { it.file.delete() }
     _state.value = ShortsState(shorts = shorts.take(keep), played = played)
     player.dropShortsAfter(keep - 1)
     playWhenMade = null
@@ -380,36 +366,18 @@ class ShortsEngine(
     val track = tracks.getValue(trackIndex)
     val positionMs = windowStart + scene.offsetMs
 
-    val decoded = open(folder, track.relativePath).use { it.decode(track.startMs + positionMs, scene.lengthMs) }
-    var clip = Edits.leveled(Stereo(Pcm.resample(decoded.stereo, decoded.rate, AUDIO_RATE)), CLIP_LEVEL)
-    Edits.fade(clip, inSeconds = 0.4, outSeconds = 1.5)
-    if (feed.whoosh) clip = withWhoosh(clip)
-    Edits.limit(clip)
-
-    val id = UUID.randomUUID().toString()
-    val file = File(dir.apply { mkdirs() }, "$id.m4a")
-    AacWriter.write(clip, file, BIT_RATE)
     memory.remember(ShortsMemory.Spot(entry.item.key, trackIndex, positionMs))
     return ShortClip(
-      id = id,
-      file = file,
+      id = UUID.randomUUID().toString(),
+      source = File(folder, track.relativePath),
+      sourceStartMs = track.startMs + positionMs,
       itemKey = entry.item.key,
       title = entry.item.title,
       trackIndex = trackIndex,
       positionMs = positionMs,
-      lengthMs = clip.durationMs,
+      lengthMs = scene.lengthMs,
       fromText = fromText(entry, trackIndex, positionMs),
-      bytes = file.length(),
     )
-  }
-
-  /** [clip] coming in behind a whoosh. */
-  private fun withWhoosh(clip: Stereo): Stereo {
-    val lead = WHOOSH_SECONDS * 0.55
-    val out = Stereo.silence(clip.frames + framesOf(lead))
-    Edits.add(out, TrailerFx.whoosh(WHOOSH_SECONDS, random), 0.0, WHOOSH_LEVEL)
-    Edits.add(out, clip, lead, 1f)
-    return out
   }
 
   private fun open(folder: File, relativePath: String): AudioReader {
@@ -496,12 +464,14 @@ class ShortsEngine(
     /** Shorts made ahead of the one playing. */
     const val AHEAD = 2
 
+    /** Shorts kept ready, not heard yet, while Shorts is on. */
+    const val READY = 30
+
+    /** Shorts heard that are kept, to swipe back to. */
+    private const val HEARD_KEPT = 30
+
     private const val TITLE_TRIES = 6
     private const val STRETCHES = 4
-    private const val CLIP_LEVEL = 0.1
-    private const val BIT_RATE = 96_000
-    private const val WHOOSH_SECONDS = 1.3
-    private const val WHOOSH_LEVEL = 0.22f
 
     private const val TAG = "Shorts"
     private const val FILL_DELAY_MS = 8_000L

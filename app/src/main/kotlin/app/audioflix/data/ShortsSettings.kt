@@ -33,18 +33,12 @@ data class ShortsSettings(
   val whoosh: Boolean = false,
   /** Show more of the titles listened to, and less of those skipped. */
   val learn: Boolean = true,
-  /** The most space shorts may take; those heard are removed, oldest first, to stay under it. */
-  val storageMb: Int = DEFAULT_STORAGE_MB,
 ) {
   /** The settings that decide which shorts are made; changing them replaces the shorts not yet played. */
-  val feed: List<Any> get() = listOf(source, kinds, clipSeconds, avoidSpoilers, whoosh)
+  val feed: List<Any> get() = listOf(source, kinds, clipSeconds, avoidSpoilers)
 
   companion object {
     const val DEFAULT_CLIP_SECONDS = 60
     val CLIP_CHOICES = listOf(30, 45, 60, 90, 120)
-
-    const val DEFAULT_STORAGE_MB = 100
-    val STORAGE_CHOICES = listOf(50, 100, 250, 500, 1000)
-    const val MEGABYTE = 1_000_000L
   }
 }

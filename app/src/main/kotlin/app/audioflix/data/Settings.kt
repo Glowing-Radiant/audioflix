@@ -87,8 +87,6 @@ class Settings(private val prefs: SharedPreferences) {
       autoAdvance = prefs.getBoolean(KEY_SHORTS + "autoAdvance", true),
       whoosh = prefs.getBoolean(KEY_SHORTS + "whoosh", false),
       learn = prefs.getBoolean(KEY_SHORTS + "learn", true),
-      storageMb = prefs.getInt(KEY_SHORTS + "storageMb", ShortsSettings.DEFAULT_STORAGE_MB)
-        .takeIf { it in ShortsSettings.STORAGE_CHOICES } ?: ShortsSettings.DEFAULT_STORAGE_MB,
     ),
   )
 
@@ -105,7 +103,6 @@ class Settings(private val prefs: SharedPreferences) {
       .putBoolean(KEY_SHORTS + "autoAdvance", value.autoAdvance)
       .putBoolean(KEY_SHORTS + "whoosh", value.whoosh)
       .putBoolean(KEY_SHORTS + "learn", value.learn)
-      .putInt(KEY_SHORTS + "storageMb", value.storageMb)
       .apply()
     _shorts.value = value
   }

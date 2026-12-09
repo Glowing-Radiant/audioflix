@@ -4,9 +4,11 @@ import android.content.Context
 import android.media.AudioFormat
 import android.media.MediaCodec
 import android.media.MediaDataSource
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.net.Uri
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.inspector.MediaExtractorCompat
 import java.io.Closeable
 import java.io.IOException
 import java.nio.ByteOrder
@@ -19,10 +21,13 @@ class Decoded(val stereo: FloatArray, val rate: Int)
 
 /**
  * Decodes stretches of one audio file, on the phone or on the web, with the phone's own decoders.
- * Web files are read in byte ranges, so only the stretches asked for are fetched.
+ * Web files are read in byte ranges, so only the stretches asked for are fetched. Files are read
+ * the way the player reads them, so a time here is the same moment the player plays at that time:
+ * the phone's own reader only estimates where a time is in some MP3s, seconds off.
  */
+@OptIn(UnstableApi::class)
 class AudioReader private constructor(
-  private val extractor: MediaExtractor,
+  private val extractor: MediaExtractorCompat,
   private val source: MediaDataSource?,
   private val format: MediaFormat,
 ) : Closeable {
@@ -71,7 +76,7 @@ class AudioReader private constructor(
   private suspend fun read(startMs: Long, lengthMs: Long, sink: (Float, Float, Int) -> Unit): Int {
     val startUs = startMs * 1000
     val endUs = (startMs + lengthMs) * 1000
-    extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+    extractor.seekTo(startUs, MediaExtractorCompat.SEEK_TO_PREVIOUS_SYNC)
     codec.flush()
 
     var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
@@ -142,14 +147,14 @@ class AudioReader private constructor(
 
     /** Opens the audio in [uri]: a file, a content:// document, or an http(s) address. */
     fun open(context: Context, client: OkHttpClient, uri: Uri): AudioReader {
-      val extractor = MediaExtractor()
+      val extractor = MediaExtractorCompat(context)
       var source: MediaDataSource? = null
       try {
         if (uri.scheme == "http" || uri.scheme == "https") {
           source = HttpMediaSource(client, uri.toString())
           extractor.setDataSource(source)
         } else {
-          extractor.setDataSource(context, uri, null)
+          extractor.setDataSource(context, uri, emptyMap())
         }
         val track = (0 until extractor.trackCount).firstOrNull {
           extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true
