@@ -70,6 +70,7 @@ class PlaybackService : MediaSessionService() {
       .setSeekForwardIncrementMs(SEEK_FORWARD_MS)
       .build()
     player.addListener(progressListener)
+    scope.launch { container.settings.shorts.collect { pauseAfterShort() } }
 
     val openApp = PendingIntent.getActivity(
       this,
@@ -145,6 +146,7 @@ class PlaybackService : MediaSessionService() {
         }
       }
       lastMediaId = mediaItem?.mediaId
+      pauseAfterShort()
       pausedAt = null
       lastPositionMs = player.currentPosition
       lastDurationMs = player.duration.coerceAtLeast(0)
@@ -179,6 +181,12 @@ class PlaybackService : MediaSessionService() {
         save()
       }
     }
+  }
+
+  /** Shorts pause when each ends, unless the next should play by itself. */
+  private fun pauseAfterShort() {
+    player.pauseAtEndOfMediaItems = MediaIds.shortOf(player.currentMediaItem?.mediaId) != null &&
+      !container.settings.shorts.value.autoAdvance
   }
 
   /** Goes back a little on resuming, per the auto-rewind setting, never past the track's start. */
@@ -225,11 +233,12 @@ class PlaybackService : MediaSessionService() {
 }
 
 /**
- * Media ids are "<library key>#<track index>". A title's preview is "preview|<library key>": it
- * isn't a track, so no listening progress is kept for it.
+ * Media ids are "<library key>#<track index>". A title's preview is "preview|<library key>" and a
+ * short is "short|<short id>": they aren't tracks, so no listening progress is kept for them.
  */
 object MediaIds {
   private const val PREVIEW = "preview|"
+  private const val SHORT = "short|"
 
   fun of(itemKey: String, index: Int) = "$itemKey#$index"
 
@@ -238,8 +247,13 @@ object MediaIds {
   /** The title whose preview [mediaId] is, or null when it isn't a preview. */
   fun previewOf(mediaId: String?): String? = mediaId?.takeIf { it.startsWith(PREVIEW) }?.removePrefix(PREVIEW)
 
+  fun short(id: String) = SHORT + id
+
+  /** The id of the short [mediaId] is, or null when it isn't a short. */
+  fun shortOf(mediaId: String?): String? = mediaId?.takeIf { it.startsWith(SHORT) }?.removePrefix(SHORT)
+
   fun parse(mediaId: String?): Pair<String, Int>? {
-    if (mediaId == null || mediaId.startsWith(PREVIEW)) return null
+    if (mediaId == null || mediaId.startsWith(PREVIEW) || mediaId.startsWith(SHORT)) return null
     val hash = mediaId.lastIndexOf('#')
     if (hash <= 0) return null
     val index = mediaId.substring(hash + 1).toIntOrNull() ?: return null

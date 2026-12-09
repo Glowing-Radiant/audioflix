@@ -1,4 +1,4 @@
-package app.audioflix.preview
+package app.audioflix.audio
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -14,12 +14,12 @@ object AacWriter {
   private const val BIT_RATE = 128_000
   private const val TIMEOUT_US = 10_000L
 
-  /** Writes [audio] to [file], replacing it only once the new one is complete. */
-  suspend fun write(audio: Stereo, file: File) {
+  /** Writes [audio] to [file] at [bitRate] bits a second, replacing it only once the new one is complete. */
+  suspend fun write(audio: Stereo, file: File, bitRate: Int = BIT_RATE) {
     val temporary = File(file.path + ".part")
-    val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, PREVIEW_RATE, 2).apply {
+    val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, AUDIO_RATE, 2).apply {
       setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-      setInteger(MediaFormat.KEY_BIT_RATE, BIT_RATE)
+      setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
       setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
     }
     val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
@@ -39,7 +39,7 @@ object AacWriter {
           if (index >= 0) {
             val buffer = codec.getInputBuffer(index)!!.order(ByteOrder.nativeOrder())
             buffer.clear()
-            val presentationUs = frame * 1_000_000L / PREVIEW_RATE
+            val presentationUs = frame * 1_000_000L / AUDIO_RATE
             val count = minOf(buffer.capacity() / 4, audio.frames - frame)
             if (count <= 0) {
               codec.queueInputBuffer(index, 0, 0, presentationUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)

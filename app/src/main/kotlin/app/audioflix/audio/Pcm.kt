@@ -1,24 +1,24 @@
-package app.audioflix.preview
+package app.audioflix.audio
 
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.sqrt
 
-/** Previews are made at this rate, in stereo; samples are interleaved floats from -1 to 1. */
-const val PREVIEW_RATE = 44_100
+/** Clips (previews, shorts) are made at this rate, in stereo; samples are interleaved floats from -1 to 1. */
+const val AUDIO_RATE = 44_100
 
-/** Stereo audio at [PREVIEW_RATE]: left, right, left, right... */
+/** Stereo audio at [AUDIO_RATE]: left, right, left, right... */
 class Stereo(val samples: FloatArray) {
   val frames: Int get() = samples.size / 2
-  val durationMs: Long get() = frames * 1000L / PREVIEW_RATE
+  val durationMs: Long get() = frames * 1000L / AUDIO_RATE
 
   companion object {
     fun silence(frames: Int) = Stereo(FloatArray(frames * 2))
   }
 }
 
-fun framesOf(ms: Long): Int = (ms * PREVIEW_RATE / 1000).toInt()
-fun framesOf(seconds: Double): Int = (seconds * PREVIEW_RATE).toInt()
+fun framesOf(ms: Long): Int = (ms * AUDIO_RATE / 1000).toInt()
+fun framesOf(seconds: Double): Int = (seconds * AUDIO_RATE).toInt()
 
 object Pcm {
   /** Interleaved samples with [channels] channels as stereo: mono is doubled, extra channels are dropped. */

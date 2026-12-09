@@ -1,5 +1,8 @@
 package app.audioflix.preview
 
+import app.audioflix.audio.AUDIO_RATE
+import app.audioflix.audio.Stereo
+import app.audioflix.audio.framesOf
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.max
@@ -24,7 +27,7 @@ object TrailerFx {
     for (f in 0 until frames) {
       val t = f.toDouble() / frames
       val env = if (t < 0.75) (t / 0.75).pow(2) else (1 - t) / 0.25
-      phase += 2 * PI * 41 / PREVIEW_RATE
+      phase += 2 * PI * 41 / AUDIO_RATE
       val tone = sin(phase) * 0.5
       out[f * 2] = ((low.process(random.nextDouble(-1.0, 1.0)) * 6 + tone) * env).toFloat()
       out[f * 2 + 1] = ((lowR.process(random.nextDouble(-1.0, 1.0)) * 6 + tone) * env).toFloat()
@@ -57,9 +60,9 @@ object TrailerFx {
     val crack = OnePole(1_800.0)
     var phase = 0.0
     for (f in 0 until frames) {
-      val time = f.toDouble() / PREVIEW_RATE
+      val time = f.toDouble() / AUDIO_RATE
       val hz = 32 + 48 * exp(-time / 0.35)
-      phase += 2 * PI * hz / PREVIEW_RATE
+      phase += 2 * PI * hz / AUDIO_RATE
       val body = sin(phase) * exp(-time / 0.7)
       val noise = crack.process(random.nextDouble(-1.0, 1.0)) * exp(-time / 0.04) * 2.5
       val attack = min(1.0, time / 0.004)
@@ -81,7 +84,7 @@ object TrailerFx {
       val t = f.toDouble() / frames
       val hz = 300 * (6_000.0 / 300).pow(t)
       val toneHz = 110 * (880.0 / 110).pow(t * t)
-      phase += 2 * PI * toneHz / PREVIEW_RATE
+      phase += 2 * PI * toneHz / AUDIO_RATE
       val env = t.pow(2.2)
       val tone = (sin(phase) + 0.3 * sin(phase * 2.01)) * 0.35
       out[f * 2] = ((filter.process(random.nextDouble(-1.0, 1.0), hz, 2.0) + tone) * env).toFloat()
@@ -129,7 +132,7 @@ object TrailerFx {
 
 /** A gentle low-pass filter. */
 private class OnePole(hz: Double) {
-  private val a = 1 - exp(-2 * PI * hz / PREVIEW_RATE)
+  private val a = 1 - exp(-2 * PI * hz / AUDIO_RATE)
   private var y = 0.0
 
   fun process(x: Double): Double {
@@ -144,7 +147,7 @@ private class BandPass {
   private var band = 0.0
 
   fun process(x: Double, hz: Double, damping: Double): Double {
-    val f = 2 * sin(PI * min(hz, PREVIEW_RATE / 6.0) / PREVIEW_RATE)
+    val f = 2 * sin(PI * min(hz, AUDIO_RATE / 6.0) / AUDIO_RATE)
     val high = x - low - damping * band
     band += f * high
     low += f * band

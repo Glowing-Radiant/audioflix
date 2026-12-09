@@ -1,5 +1,10 @@
 package app.audioflix.preview
 
+import app.audioflix.audio.AUDIO_RATE
+import app.audioflix.audio.Edits
+import app.audioflix.audio.Pcm
+import app.audioflix.audio.Stereo
+import app.audioflix.audio.framesOf
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
@@ -56,7 +61,7 @@ class MomentPickerTest {
 
 class TrailerMixTest {
   private fun tone(seconds: Double, hz: Double, level: Double) =
-    Stereo(FloatArray(framesOf(seconds) * 2) { (level * sin(2 * PI * hz * (it / 2) / PREVIEW_RATE)).toFloat() })
+    Stereo(FloatArray(framesOf(seconds) * 2) { (level * sin(2 * PI * hz * (it / 2) / AUDIO_RATE)).toFloat() })
 
   @Test fun effectsAreTheLengthAskedAndFullScale() {
     val random = Random(3)
@@ -82,9 +87,9 @@ class TrailerMixTest {
   @Test fun trailerNeverClipsAndHoldsEveryMoment() {
     val clips = listOf(11.0, 9.0, 7.5, 6.0, 4.5).map { tone(it, 220.0, 0.9) }
     val trailer = TrailerMixer.mix(clips, strongest = 1, random = Random(5))
-    assertTrue(trailer.samples.all { abs(it) <= TrailerMixer.CEILING + 1e-4 })
-    val clipSeconds = clips.sumOf { it.frames.toDouble() / PREVIEW_RATE }
-    val seconds = trailer.frames.toDouble() / PREVIEW_RATE
+    assertTrue(trailer.samples.all { abs(it) <= Edits.CEILING + 1e-4 })
+    val clipSeconds = clips.sumOf { it.frames.toDouble() / AUDIO_RATE }
+    val seconds = trailer.frames.toDouble() / AUDIO_RATE
     assertTrue("$seconds seconds", seconds > clipSeconds + 1.5 && seconds < clipSeconds + 12)
   }
 
@@ -98,7 +103,7 @@ class TrailerMixTest {
 
   @Test fun fadesEndAtSilence() {
     val clip = tone(1.0, 100.0, 0.5)
-    TrailerMixer.fade(clip, 0.2, 0.2)
+    Edits.fade(clip, 0.2, 0.2)
     assertEquals(0f, clip.samples[0], 1e-6f)
     assertEquals(0f, clip.samples.last(), 1e-3f)
   }
@@ -111,14 +116,14 @@ class PcmTest {
 
   @Test fun resamplingKeepsLength() {
     val stereo = FloatArray(48_000 * 2) { 0.5f }
-    val out = Pcm.resample(stereo, 48_000, PREVIEW_RATE)
-    assertEquals(PREVIEW_RATE * 2, out.size)
+    val out = Pcm.resample(stereo, 48_000, AUDIO_RATE)
+    assertEquals(AUDIO_RATE * 2, out.size)
     assertTrue(out.all { abs(it - 0.5f) < 1e-6 })
   }
 
   @Test fun envelopeFollowsLoudness() {
-    val loud = FloatArray(PREVIEW_RATE * 2) { if (it < PREVIEW_RATE) 0.5f else 0.005f }
-    val e = Pcm.envelopeDb(loud, PREVIEW_RATE)
+    val loud = FloatArray(AUDIO_RATE * 2) { if (it < AUDIO_RATE) 0.5f else 0.005f }
+    val e = Pcm.envelopeDb(loud, AUDIO_RATE)
     assertEquals(20, e.size)
     assertEquals(-6f, e.first(), 0.1f)
     assertEquals(-46f, e.last(), 0.1f)

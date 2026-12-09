@@ -18,6 +18,7 @@ import app.audioflix.data.Track
 import app.audioflix.provider.CatalogProvider
 import app.audioflix.download.MediaInstaller
 import app.audioflix.provider.ProviderRegistry
+import app.audioflix.shorts.ShortClip
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -50,8 +51,10 @@ data class PlayerUiState(
   val trackNoun: String = "episode",
   /** The title whose preview is playing, when it's a preview rather than the title itself. */
   val previewOf: String? = null,
+  /** The short playing, when it's Shorts; [trackIndex] is then its place in the feed. */
+  val shortId: String? = null,
 ) {
-  val hasMedia: Boolean get() = itemKey != null || previewOf != null
+  val hasMedia: Boolean get() = itemKey != null || previewOf != null || shortId != null
 }
 
 /** The app's handle on [PlaybackService]: loads library items and exposes playback state. */
@@ -77,12 +80,15 @@ class PlayerConnection(
    * Plays [itemKey] from where the user left off, or from [trackIndex] (at that track's saved
    * position) when given.
    */
-  fun play(itemKey: String, trackIndex: Int? = null) {
-    scope.launch { playNow(itemKey, trackIndex) }
+  fun play(itemKey: String, trackIndex: Int? = null, atMs: Long? = null) {
+    scope.launch { playNow(itemKey, trackIndex, atMs) }
   }
 
-  /** Like [play], returning once playback has started; false when there was nothing to play. */
-  suspend fun playNow(itemKey: String, trackIndex: Int? = null): Boolean = withContext(Dispatchers.Main) {
+  /**
+   * Like [play], returning once playback has started; false when there was nothing to play.
+   * [atMs] starts at that point of the track instead of where the user left off.
+   */
+  suspend fun playNow(itemKey: String, trackIndex: Int? = null, atMs: Long? = null): Boolean = withContext(Dispatchers.Main) {
     var entry = library.get(itemKey) ?: return@withContext false
     if (trackIndex == null && entry.item.finished) {
       // Listening again from the start.
@@ -94,6 +100,7 @@ class PlayerConnection(
     val index = (trackIndex ?: entry.item.currentTrackIndex).coerceIn(tracks.indices)
     val track = tracks[index]
     var startMs = when {
+      atMs != null -> atMs
       track.completed -> 0L
       track.durationMs > 0 && track.positionMs >= track.durationMs - 2_000 -> 0L
       else -> track.positionMs
@@ -101,7 +108,7 @@ class PlayerConnection(
     val c = controller()
     // Resuming a title paused earlier (perhaps before the app was closed): auto-rewind goes back
     // a little, by how long ago it was last played. Not when switching tracks mid-play.
-    val resuming = startMs > 0 && !c.isPlaying && (trackIndex == null || trackIndex == entry.item.currentTrackIndex)
+    val resuming = atMs == null && startMs > 0 && !c.isPlaying && (trackIndex == null || trackIndex == entry.item.currentTrackIndex)
     val pausedMs = entry.item.lastPlayedAt?.let { System.currentTimeMillis() - it } ?: 0L
     if (resuming) startMs = (startMs - settings.autoRewind.value.rewindMs(pausedMs)).coerceAtLeast(0)
 
@@ -172,6 +179,58 @@ class PlayerConnection(
     }
   }
 
+  /**
+   * Plays the Shorts feed from short [index]. When the player already holds this feed, it only
+   * moves to that short; otherwise it loads the feed.
+   */
+  fun playShorts(shorts: List<ShortClip>, index: Int) {
+    scope.launch(Dispatchers.Main) {
+      val c = controller()
+      val holdsFeed = MediaIds.shortOf(c.currentMediaItem?.mediaId) != null &&
+        c.mediaItemCount <= shorts.size &&
+        (0 until c.mediaItemCount).all { c.getMediaItemAt(it).mediaId == MediaIds.short(shorts[it].id) }
+      if (holdsFeed) {
+        if (c.mediaItemCount < shorts.size) c.addMediaItems(shorts.drop(c.mediaItemCount).map(::shortItem))
+        if (c.currentMediaItemIndex != index) c.seekToDefaultPosition(index)
+      } else {
+        c.setMediaItems(shorts.map(::shortItem), index, 0)
+      }
+      if (c.playbackState == Player.STATE_IDLE || c.playerError != null) c.prepare()
+      c.setPlaybackSpeed(1f)
+      c.play()
+    }
+  }
+
+  /** Adds new shorts to the end of the feed, when the player is playing it. */
+  fun addShorts(shorts: List<ShortClip>) = withController { c ->
+    if (MediaIds.shortOf(c.currentMediaItem?.mediaId) == null) return@withController
+    if (c.mediaItemCount < shorts.size) c.addMediaItems(shorts.drop(c.mediaItemCount).map(::shortItem))
+  }
+
+  /** Removes the shorts after [index] from the feed, when the player is playing it. */
+  fun dropShortsAfter(index: Int) = withController { c ->
+    if (MediaIds.shortOf(c.currentMediaItem?.mediaId) == null) return@withController
+    if (c.mediaItemCount > index + 1) c.removeMediaItems(index + 1, c.mediaItemCount)
+  }
+
+  private fun shortItem(short: ShortClip): MediaItem {
+    val uri = short.file.toUri()
+    return MediaItem.Builder()
+      .setMediaId(MediaIds.short(short.id))
+      .setUri(uri)
+      .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(uri).build())
+      .setMediaMetadata(
+        MediaMetadata.Builder()
+          .setTitle(short.title)
+          .setAlbumTitle("Shorts")
+          .setArtist(short.title)
+          .setSubtitle(short.fromText)
+          .setExtras(Bundle().apply { putString(EXTRA_TRACK_NOUN, "short") })
+          .build(),
+      )
+      .build()
+  }
+
   fun togglePlayPause() = withController { if (it.isPlaying) it.pause() else it.play() }
 
   fun seekTo(positionMs: Long) = withController { it.seekTo(positionMs) }
@@ -240,6 +299,7 @@ class PlayerConnection(
       partTitle = meta.subtitle?.toString().orEmpty(),
       trackNoun = meta.extras?.getString(EXTRA_TRACK_NOUN) ?: "episode",
       previewOf = MediaIds.previewOf(p.currentMediaItem?.mediaId),
+      shortId = MediaIds.shortOf(p.currentMediaItem?.mediaId),
     )
   }
 

@@ -46,6 +46,43 @@ class Settings(private val prefs: SharedPreferences) {
     _autoRewind.value = value
   }
 
+  private val _shorts = MutableStateFlow(
+    ShortsSettings(
+      enabled = prefs.getBoolean(KEY_SHORTS + "enabled", false),
+      source = enumOr(prefs.getString(KEY_SHORTS + "source", null), ShortsSource.ALL),
+      kinds = enumOr(prefs.getString(KEY_SHORTS + "kinds", null), ShortsKinds.ALL),
+      clipSeconds = prefs.getInt(KEY_SHORTS + "clipSeconds", ShortsSettings.DEFAULT_CLIP_SECONDS)
+        .takeIf { it in ShortsSettings.CLIP_CHOICES } ?: ShortsSettings.DEFAULT_CLIP_SECONDS,
+      avoidSpoilers = prefs.getBoolean(KEY_SHORTS + "avoidSpoilers", true),
+      autoAdvance = prefs.getBoolean(KEY_SHORTS + "autoAdvance", true),
+      whoosh = prefs.getBoolean(KEY_SHORTS + "whoosh", false),
+      learn = prefs.getBoolean(KEY_SHORTS + "learn", true),
+      storageMb = prefs.getInt(KEY_SHORTS + "storageMb", ShortsSettings.DEFAULT_STORAGE_MB)
+        .takeIf { it in ShortsSettings.STORAGE_CHOICES } ?: ShortsSettings.DEFAULT_STORAGE_MB,
+    ),
+  )
+
+  /** How the Shorts feed is made and played. */
+  val shorts: StateFlow<ShortsSettings> = _shorts.asStateFlow()
+
+  fun setShorts(value: ShortsSettings) {
+    prefs.edit()
+      .putBoolean(KEY_SHORTS + "enabled", value.enabled)
+      .putString(KEY_SHORTS + "source", value.source.name)
+      .putString(KEY_SHORTS + "kinds", value.kinds.name)
+      .putInt(KEY_SHORTS + "clipSeconds", value.clipSeconds)
+      .putBoolean(KEY_SHORTS + "avoidSpoilers", value.avoidSpoilers)
+      .putBoolean(KEY_SHORTS + "autoAdvance", value.autoAdvance)
+      .putBoolean(KEY_SHORTS + "whoosh", value.whoosh)
+      .putBoolean(KEY_SHORTS + "learn", value.learn)
+      .putInt(KEY_SHORTS + "storageMb", value.storageMb)
+      .apply()
+    _shorts.value = value
+  }
+
+  private inline fun <reified T : Enum<T>> enumOr(saved: String?, default: T): T =
+    enumValues<T>().firstOrNull { it.name == saved } ?: default
+
   private val _updateConnections = MutableStateFlow(
     prefs.getInt(KEY_UPDATE_CONNECTIONS, UpdateConnections.DEFAULT).let { saved ->
       saved.takeIf { it in UpdateConnections.CHOICES } ?: UpdateConnections.DEFAULT
@@ -94,6 +131,7 @@ class Settings(private val prefs: SharedPreferences) {
     const val KEY_REWIND_SHORT = "player.rewind.shortSeconds"
     const val KEY_REWIND_LONG = "player.rewind.longSeconds"
     const val KEY_REWIND_AFTER = "player.rewind.longPauseMinutes"
+    const val KEY_SHORTS = "shorts."
   }
 }
 

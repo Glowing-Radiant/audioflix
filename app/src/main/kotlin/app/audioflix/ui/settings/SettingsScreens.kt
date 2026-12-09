@@ -75,6 +75,7 @@ import kotlinx.coroutines.withContext
 /** The pages of Settings. Sources have one page each, named "source:<provider id>". */
 object SettingsSection {
   const val PLAYBACK = "playback"
+  const val SHORTS = "shorts"
   const val DOWNLOADS = "downloads"
   const val UPDATES = "updates"
   private const val SOURCE = "source:"
@@ -84,13 +85,14 @@ object SettingsSection {
   fun providerIdOf(section: String): String? = section.takeIf { it.startsWith(SOURCE) }?.removePrefix(SOURCE)
 }
 
-/** Settings, by category: playback, downloads, each source, and app updates. */
+/** Settings, by category: playback, shorts, downloads, each source, and app updates. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onOpenSection: (String) -> Unit) {
   val container = LocalContext.current.container
   val rewind by container.settings.autoRewind.collectAsStateWithLifecycle()
   val wifiOnly by container.settings.wifiOnly.collectAsStateWithLifecycle()
+  val shorts by container.settings.shorts.collectAsStateWithLifecycle()
   val updateState by container.updates.state.collectAsStateWithLifecycle()
 
   Scaffold(topBar = { TopAppBar(title = { Text("Settings") }) }) { padding ->
@@ -103,6 +105,11 @@ fun SettingsScreen(onOpenSection: (String) -> Unit) {
           "Auto-rewind off"
         },
         onClick = { onOpenSection(SettingsSection.PLAYBACK) },
+      )
+      Category(
+        title = "Shorts",
+        summary = if (shorts.enabled) "${shorts.source.label}, ${clipLength(shorts.clipSeconds)} each" else "Off",
+        onClick = { onOpenSection(SettingsSection.SHORTS) },
       )
       Category(
         title = "Downloads and storage",
@@ -163,6 +170,7 @@ fun SettingsSectionScreen(section: String, onBack: () -> Unit, onOpenUpdate: () 
       SettingsPage(provider.displayName, onBack) { ProviderSettings(provider) }
     }
     section == SettingsSection.PLAYBACK -> SettingsPage("Playback", onBack) { PlaybackSettings() }
+    section == SettingsSection.SHORTS -> SettingsPage("Shorts", onBack) { ShortsSettingsPage() }
     section == SettingsSection.DOWNLOADS -> SettingsPage("Downloads and storage", onBack) { DownloadSettings() }
     else -> SettingsPage("App updates", onBack) { UpdateSettings(onOpenUpdate) }
   }
@@ -457,7 +465,7 @@ private fun SupportLinks(provider: CatalogProvider) {
 
 /** A setting that's on or off: the whole row is one switch for TalkBack, read with its description. */
 @Composable
-private fun SwitchRow(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(title: String, description: String, checked: Boolean, onChange: (Boolean) -> Unit) {
   Row(
     Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
     verticalAlignment = Alignment.CenterVertically,
@@ -471,7 +479,7 @@ private fun SwitchRow(title: String, description: String, checked: Boolean, onCh
 }
 
 @Composable
-private fun Heading(text: String, modifier: Modifier = Modifier) {
+internal fun Heading(text: String, modifier: Modifier = Modifier) {
   Text(
     text,
     style = MaterialTheme.typography.titleMedium,

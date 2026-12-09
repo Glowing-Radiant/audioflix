@@ -1,4 +1,4 @@
-package app.audioflix.preview
+package app.audioflix.audio
 
 import android.media.MediaDataSource
 import java.io.IOException

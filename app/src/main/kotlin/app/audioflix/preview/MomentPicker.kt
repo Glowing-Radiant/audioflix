@@ -1,5 +1,6 @@
 package app.audioflix.preview
 
+import app.audioflix.audio.Pcm
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.random.Random

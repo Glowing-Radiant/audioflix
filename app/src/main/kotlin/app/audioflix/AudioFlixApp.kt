@@ -18,6 +18,7 @@ import app.audioflix.net.createHttpClient
 import app.audioflix.player.PlayerConnection
 import app.audioflix.preview.PreviewMaker
 import app.audioflix.provider.ProviderRegistry
+import app.audioflix.shorts.ShortsEngine
 import app.audioflix.provider.audiovault.AudioVaultProvider
 import app.audioflix.provider.gdrive.GoogleDriveProvider
 import app.audioflix.provider.local.LocalFolderProvider
@@ -96,6 +97,9 @@ class AppContainer(context: Context) {
       StandaloneDatabaseProvider(context),
     )
   }
+
+  /** The Shorts feed: clips of about a minute from downloaded titles. */
+  val shorts = ShortsEngine(context, library, settings, player, httpClient, appScope)
 
   /** Trailer-style previews of titles. */
   val previews = PreviewMaker(context, library, providers, httpClient)

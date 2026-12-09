@@ -1,4 +1,4 @@
-package app.audioflix.preview
+package app.audioflix.audio
 
 import android.content.Context
 import android.media.AudioFormat
@@ -37,6 +37,38 @@ class AudioReader private constructor(
 
   /** Decodes [lengthMs] from [startMs] in the file. Shorter near the end of the file. */
   suspend fun decode(startMs: Long, lengthMs: Long): Decoded {
+    var out = FloatArray(((lengthMs * format.getInteger(MediaFormat.KEY_SAMPLE_RATE) / 1000) * 2).toInt().coerceAtLeast(1024))
+    var size = 0
+    val rate = read(startMs, lengthMs) { left, right, _ ->
+      if (size + 2 > out.size) out = out.copyOf(out.size * 2)
+      out[size++] = left
+      out[size++] = right
+    }
+    return Decoded(out.copyOf(size), rate)
+  }
+
+  /**
+   * How loud [lengthMs] from [startMs] is, every [Pcm.ENVELOPE_MS], in dB below full scale: like
+   * [Pcm.envelopeDb] of [decode], without keeping the audio.
+   */
+  suspend fun envelope(startMs: Long, lengthMs: Long): FloatArray {
+    val levels = ArrayList<Float>((lengthMs / Pcm.ENVELOPE_MS).toInt() + 1)
+    var sum = 0.0
+    var count = 0
+    read(startMs, lengthMs) { left, right, rate ->
+      val mid = (left + right) * 0.5
+      sum += mid * mid
+      if (++count >= rate * Pcm.ENVELOPE_MS / 1000) {
+        levels += Pcm.toDb(kotlin.math.sqrt(sum / count))
+        sum = 0.0
+        count = 0
+      }
+    }
+    return levels.toFloatArray()
+  }
+
+  /** Decodes [lengthMs] from [startMs], handing each frame (left, right, sample rate) to [sink]; returns the rate. */
+  private suspend fun read(startMs: Long, lengthMs: Long, sink: (Float, Float, Int) -> Unit): Int {
     val startUs = startMs * 1000
     val endUs = (startMs + lengthMs) * 1000
     extractor.seekTo(startUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
@@ -45,8 +77,6 @@ class AudioReader private constructor(
     var rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
     var channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
     var float = false
-    var out = FloatArray(((lengthMs * rate / 1000) * 2).toInt().coerceAtLeast(1024))
-    var size = 0
     val info = MediaCodec.BufferInfo()
     var inputDone = false
     var done = false
@@ -82,8 +112,6 @@ class AudioReader private constructor(
           val frames = samples / channels
           for (f in 0 until frames) {
             val timeUs = info.presentationTimeUs + f * 1_000_000L / rate
-            val keep = timeUs in startUs until endUs
-            if (keep && size + 2 > out.size) out = out.copyOf(out.size * 2)
             var left = 0f
             var right = 0f
             for (c in 0 until channels) {
@@ -91,18 +119,14 @@ class AudioReader private constructor(
               if (c == 0) left = sample
               if (c == 1) right = sample
             }
-            if (keep) {
-              out[size++] = left
-              out[size++] = if (channels > 1) right else left
-            }
+            if (timeUs in startUs until endUs) sink(left, if (channels > 1) right else left, rate)
           }
         }
         codec.releaseOutputBuffer(index, false)
-        val lastTimeUs = info.presentationTimeUs
-        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || lastTimeUs >= endUs) done = true
+        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0 || info.presentationTimeUs >= endUs) done = true
       }
     }
-    return Decoded(out.copyOf(size), rate)
+    return rate
   }
 
   override fun close() {

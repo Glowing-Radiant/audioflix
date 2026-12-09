@@ -1,7 +1,9 @@
 package app.audioflix.preview
 
-import kotlin.math.abs
-import kotlin.math.exp
+import app.audioflix.audio.AUDIO_RATE
+import app.audioflix.audio.Edits
+import app.audioflix.audio.Stereo
+import app.audioflix.audio.framesOf
 import kotlin.random.Random
 
 /**
@@ -45,86 +47,37 @@ object TrailerMixer {
     val end = lastEnd + TAIL
     val out = Stereo.silence(framesOf(end))
 
-    add(out, TrailerFx.rumble(FIRST_CLIP_AT + 2.0, random), 0.0, RUMBLE)
+    Edits.add(out, TrailerFx.rumble(FIRST_CLIP_AT + 2.0, random), 0.0, RUMBLE)
     clips.forEachIndexed { i, raw ->
-      val clip = leveled(raw, CLIP_LEVEL)
-      fade(clip, inSeconds = if (i == 0) 0.8 else 0.06, outSeconds = if (i == last) 0.25 else 0.45)
-      add(out, clip, starts[i], 1f)
+      val clip = Edits.leveled(raw, CLIP_LEVEL)
+      Edits.fade(clip, inSeconds = if (i == 0) 0.8 else 0.06, outSeconds = if (i == last) 0.25 else 0.45)
+      Edits.add(out, clip, starts[i], 1f)
 
       // The end of each moment echoes on into the next.
       val tail = tailOf(clip, ECHO_FROM_END)
-      add(out, TrailerFx.echoes(tail, tailSeconds = 1.8), starts[i] + seconds(clip) - ECHO_FROM_END, ECHO)
+      Edits.add(out, TrailerFx.echoes(tail, tailSeconds = 1.8), starts[i] + seconds(clip) - ECHO_FROM_END, ECHO)
 
       val endsAt = starts[i] + seconds(clip)
       when {
-        i == last -> add(out, TrailerFx.boom(3.0, random), endsAt - 0.05, BOOM)
+        i == last -> Edits.add(out, TrailerFx.boom(3.0, random), endsAt - 0.05, BOOM)
         i + 1 == last -> {
-          add(out, TrailerFx.riser(RISER_SECONDS, random), endsAt - RISER_SECONDS + DROP * 0.3, RISER)
-          add(out, TrailerFx.boom(2.5, random), starts[last] - 0.02, BOOM)
+          Edits.add(out, TrailerFx.riser(RISER_SECONDS, random), endsAt - RISER_SECONDS + DROP * 0.3, RISER)
+          Edits.add(out, TrailerFx.boom(2.5, random), starts[last] - 0.02, BOOM)
         }
-        else -> add(out, TrailerFx.whoosh(WHOOSH_SECONDS, random), endsAt + GAP / 2 - WHOOSH_SECONDS * 0.6, WHOOSH)
+        else -> Edits.add(out, TrailerFx.whoosh(WHOOSH_SECONDS, random), endsAt + GAP / 2 - WHOOSH_SECONDS * 0.6, WHOOSH)
       }
-      if (i == strongest && i != last && i + 1 != last) add(out, TrailerFx.boom(2.0, random), starts[i] - 0.02, BOOM * 0.8f)
+      if (i == strongest && i != last && i + 1 != last) Edits.add(out, TrailerFx.boom(2.0, random), starts[i] - 0.02, BOOM * 0.8f)
     }
 
-    fade(out, inSeconds = 0.0, outSeconds = 1.2)
-    limit(out)
+    Edits.fade(out, inSeconds = 0.0, outSeconds = 1.2)
+    Edits.limit(out)
     return out
   }
 
-  private fun seconds(clip: Stereo) = clip.frames.toDouble() / PREVIEW_RATE
-
-  /** [clip] at about [level], never more than 12 dB louder or quieter than it was. */
-  private fun leveled(clip: Stereo, level: Double): Stereo {
-    val rms = Pcm.rms(clip.samples)
-    val gain = if (rms <= 0) 1f else (level / rms).coerceIn(0.25, 4.0).toFloat()
-    return Stereo(FloatArray(clip.samples.size) { clip.samples[it] * gain })
-  }
+  private fun seconds(clip: Stereo) = clip.frames.toDouble() / AUDIO_RATE
 
   private fun tailOf(clip: Stereo, seconds: Double): Stereo {
     val frames = framesOf(seconds).coerceAtMost(clip.frames)
     return Stereo(clip.samples.copyOfRange((clip.frames - frames) * 2, clip.frames * 2))
   }
-
-  /** Fades [clip] in and out, along a smooth curve. */
-  fun fade(clip: Stereo, inSeconds: Double, outSeconds: Double) {
-    val inFrames = framesOf(inSeconds).coerceAtMost(clip.frames)
-    val outFrames = framesOf(outSeconds).coerceAtMost(clip.frames)
-    for (f in 0 until inFrames) scale(clip, f, smooth(f.toDouble() / inFrames))
-    for (f in 0 until outFrames) scale(clip, clip.frames - 1 - f, smooth(f.toDouble() / outFrames))
-  }
-
-  private fun smooth(t: Double) = (t * t * (3 - 2 * t)).toFloat()
-
-  private fun scale(clip: Stereo, frame: Int, gain: Float) {
-    clip.samples[frame * 2] *= gain
-    clip.samples[frame * 2 + 1] *= gain
-  }
-
-  /** Adds [sound] into [out] at [atSeconds] (clipped to the start and end), at [gain]. */
-  private fun add(out: Stereo, sound: Stereo, atSeconds: Double, gain: Float) {
-    val at = framesOf(atSeconds)
-    for (f in 0 until sound.frames) {
-      val o = at + f
-      if (o < 0) continue
-      if (o >= out.frames) break
-      out.samples[o * 2] += sound.samples[f * 2] * gain
-      out.samples[o * 2 + 1] += sound.samples[f * 2 + 1] * gain
-    }
-  }
-
-  /** Keeps peaks under [CEILING]: turns down at once when needed and back up over a moment. */
-  fun limit(out: Stereo) {
-    val release = 1 - exp(-1000.0 / (120.0 * PREVIEW_RATE))
-    var gain = 1.0
-    for (f in 0 until out.frames) {
-      val peak = maxOf(abs(out.samples[f * 2]), abs(out.samples[f * 2 + 1])).toDouble()
-      gain += (1 - gain) * release
-      if (peak * gain > CEILING) gain = CEILING / peak
-      out.samples[f * 2] = (out.samples[f * 2] * gain).toFloat()
-      out.samples[f * 2 + 1] = (out.samples[f * 2 + 1] * gain).toFloat()
-    }
-  }
-
-  const val CEILING = 0.89
 }

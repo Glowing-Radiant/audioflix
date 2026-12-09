@@ -8,6 +8,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Slideshow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -39,6 +40,8 @@ import app.audioflix.ui.settings.SettingsSectionScreen
 import app.audioflix.ui.folders.showOutcome
 import androidx.compose.material3.SnackbarDuration
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import app.audioflix.ui.browse.BrowseScreen
 import app.audioflix.ui.browse.BrowseViewModel
@@ -48,12 +51,14 @@ import app.audioflix.ui.library.LibraryScreen
 import app.audioflix.ui.library.LibraryViewModel
 import app.audioflix.ui.player.MiniPlayer
 import app.audioflix.ui.player.PlayerScreen
+import app.audioflix.ui.shorts.ShortsScreen
 import app.audioflix.ui.update.UpdateScreen
 import kotlinx.serialization.Serializable
 
 @Serializable data object BrowseKey : NavKey
 @Serializable data object LibraryKey : NavKey
 @Serializable data object SettingsKey : NavKey
+@Serializable data object ShortsKey : NavKey
 
 /** One page of Settings; see [SettingsSection]. */
 @Serializable data class SettingsSectionKey(val section: String) : NavKey
@@ -68,6 +73,7 @@ private data class Tab(val key: NavKey, val label: String, val icon: ImageVector
 
 private val tabs = listOf(
   Tab(LibraryKey, "Library", Icons.Filled.LibraryMusic),
+  Tab(ShortsKey, "Shorts", Icons.Filled.Slideshow),
   Tab(BrowseKey, "Browse", Icons.Filled.Search),
   Tab(SettingsKey, "Settings", Icons.Filled.Settings),
 )
@@ -82,6 +88,8 @@ fun AppRoot() {
   val snackbar = remember { SnackbarHostState() }
   val playerState by container.player.state.collectAsStateWithLifecycle()
   val updateState by container.updates.state.collectAsStateWithLifecycle()
+  val shortsOn by remember { container.settings.shorts.map { it.enabled }.distinctUntilChanged() }
+    .collectAsStateWithLifecycle(container.settings.shorts.value.enabled)
 
   // Top-level screens keep their state (search results, filters) while switching tabs.
   val browseViewModel: BrowseViewModel = viewModel { BrowseViewModel(container) }
@@ -126,8 +134,18 @@ fun AppRoot() {
     }
   }
 
+  // Shorts turned off from its own settings page: Settings takes the place of the Shorts tab.
+  LaunchedEffect(shortsOn) {
+    if (!shortsOn && backStack.firstOrNull() == ShortsKey) {
+      backStack.removeAll { it == ShortsKey }
+      backStack.add(0, SettingsKey)
+    }
+  }
+
   val current = backStack.lastOrNull()
   val showChrome = current != PlayerKey
+  // On the Shorts tab the short playing is the page itself; a mini player would only repeat it.
+  val showMiniPlayer = playerState.hasMedia && !(current == ShortsKey && playerState.shortId != null)
 
   CompositionLocalProvider(LocalSnackbar provides snackbar) {
     // Screens draw their own top bars and status-bar insets; this scaffold only adds the bottom chrome.
@@ -137,7 +155,7 @@ fun AppRoot() {
       bottomBar = {
         if (showChrome) {
           Column {
-            if (playerState.hasMedia) {
+            if (showMiniPlayer) {
               MiniPlayer(
                 state = playerState,
                 onTogglePlay = container.player::togglePlayPause,
@@ -146,7 +164,7 @@ fun AppRoot() {
             }
             NavigationBar {
               val root = backStack.firstOrNull()
-              tabs.forEach { tab ->
+              tabs.filter { shortsOn || it.key != ShortsKey }.forEach { tab ->
                 NavigationBarItem(
                   selected = root == tab.key,
                   onClick = { selectTab(tab.key) },
@@ -174,6 +192,13 @@ fun AppRoot() {
               onOpenItem = { backStack.add(DetailKey(it)) },
               onBrowse = { selectTab(BrowseKey) },
               onOpenPlayer = { backStack.add(PlayerKey) },
+            )
+          }
+          entry<ShortsKey> {
+            ShortsScreen(
+              onOpenTitle = { backStack.add(DetailKey(it)) },
+              onOpenPlayer = { backStack.add(PlayerKey) },
+              onOpenSettings = { backStack.add(SettingsSectionKey(SettingsSection.SHORTS)) },
             )
           }
           entry<BrowseKey> {

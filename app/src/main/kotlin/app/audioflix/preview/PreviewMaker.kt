@@ -1,5 +1,10 @@
 package app.audioflix.preview
 
+import app.audioflix.audio.AacWriter
+import app.audioflix.audio.AUDIO_RATE
+import app.audioflix.audio.AudioReader
+import app.audioflix.audio.Pcm
+import app.audioflix.audio.Stereo
 import android.content.Context
 import android.net.Uri
 import app.audioflix.data.LibraryRepository
@@ -58,9 +63,9 @@ class PreviewMaker(
       readEach(sources, slots.groupBy { it.source }) { source, reader, group ->
         for (slot in group) {
           val fileStart = slot.fileStartMs(reader.durationMs, sources[source])
-          val decoded = reader.decode(fileStart, WINDOW_MS)
-          if (decoded.stereo.size / 2 < decoded.rate * 4) continue
-          candidates += Candidate(slot.titleMs, Pcm.envelopeDb(decoded.stereo, decoded.rate))
+          val envelope = reader.envelope(fileStart, WINDOW_MS)
+          if (envelope.size * Pcm.ENVELOPE_MS < 4_000) continue
+          candidates += Candidate(slot.titleMs, envelope)
           where += source to fileStart
           onStep(LISTENING, 0.7f * candidates.size / slots.size)
         }
@@ -78,7 +83,7 @@ class PreviewMaker(
         for (i in group) {
           val moment = moments[i]
           val decoded = reader.decode(where[moment.candidate].second + moment.offsetMs, moment.lengthMs)
-          clips[i] = Stereo(Pcm.resample(decoded.stereo, decoded.rate, PREVIEW_RATE))
+          clips[i] = Stereo(Pcm.resample(decoded.stereo, decoded.rate, AUDIO_RATE))
         }
       }
 
