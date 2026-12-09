@@ -4,6 +4,7 @@ import app.audioflix.data.EqBand
 import app.audioflix.data.EqCurve
 import app.audioflix.data.Leveling
 import app.audioflix.data.SoundPreset
+import app.audioflix.data.SoundProfile
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.log10
@@ -43,7 +44,7 @@ class SoundChainTest {
   }
 
   @Test fun speakerClearVoicesLiftsSpeechAndCutsRumble() {
-    val curve = SoundPreset.SPEAKER_CLEAR_VOICES.curveOrNull()!!
+    val curve = SoundProfile(preset = SoundPreset.CLEAR_VOICES, onSpeaker = true).curve
     assertTrue(levelDb(curve, 3_000.0) - levelDb(curve, 1_000.0) > 3)
     assertTrue(levelDb(curve, 50.0) - levelDb(curve, 1_000.0) < -15)
   }

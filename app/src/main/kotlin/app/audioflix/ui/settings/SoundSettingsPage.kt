@@ -46,7 +46,9 @@ fun SoundSettingsPage() {
   }
   HorizontalDivider()
   Text(
-    "Headphones also covers other devices you connect, such as Bluetooth speakers and car audio. " +
+    "On the phone speaker, every equalizer setting but Off also cuts bass below ${SPEAKER_HIGH_PASS_HZ.toInt()} hertz. " +
+      "The speaker can't play it, so cutting it keeps the sound clear when loud. " +
+      "Headphones also covers other devices you connect, such as Bluetooth speakers and car audio. " +
       "These settings only change how AudioFlix sounds, not other apps or TalkBack.",
     style = MaterialTheme.typography.bodySmall,
   )
@@ -60,7 +62,7 @@ private fun SoundProfileEditor(output: SoundOutput) {
 
   DropdownSelector(
     label = "Equalizer",
-    options = SoundPreset.forOutput(output),
+    options = SoundPreset.entries,
     selected = profile.preset,
     optionLabel = { it.label },
     onSelect = { settings.setSound(output, profile.choose(it)) },
@@ -72,13 +74,6 @@ private fun SoundProfileEditor(output: SoundOutput) {
     EqBand.entries.forEach { band ->
       BandSlider(band, profile.customGainsDb[band.ordinal]) { settings.setSound(output, profile.withGain(band, it)) }
     }
-    SwitchRow(
-      title = "Cut deep bass",
-      description = "Removes bass below ${SPEAKER_HIGH_PASS_HZ.toInt()} hertz. Phone speakers can't play it, " +
-        "so cutting it keeps them clear when loud.",
-      checked = profile.customCutsDeepBass,
-      onChange = { settings.setSound(output, profile.copy(customCutsDeepBass = it)) },
-    )
     OutlinedButton(
       onClick = { settings.setSound(output, profile.copy(customGainsDb = EqCurve.FLAT.gainsDb)) },
       enabled = profile.customGainsDb != EqCurve.FLAT.gainsDb,

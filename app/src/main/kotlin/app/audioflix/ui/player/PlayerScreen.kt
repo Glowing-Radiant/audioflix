@@ -271,7 +271,7 @@ private fun SoundButton(onOpenSettings: () -> Unit) {
       },
     ) { Text("Sound") }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-      SoundPreset.forOutput(output).forEach { preset ->
+      SoundPreset.entries.forEach { preset ->
         Choice(preset.label, preset == profile.preset) { update(profile.choose(preset)) }
       }
       HorizontalDivider()

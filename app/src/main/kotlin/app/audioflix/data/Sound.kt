@@ -47,49 +47,23 @@ data class EqCurve(val gainsDb: List<Int>, val highPassHz: Float? = null) {
   }
 }
 
-/** Bass below this is cut on the phone speaker, which can't play it and only buzzes or distorts. */
+/**
+ * Bass below this is cut on the phone speaker, which can't play it and only buzzes or distorts.
+ * Every preset but Off does this on the speaker.
+ */
 const val SPEAKER_HIGH_PASS_HZ = 150f
 
-/** The equalizer's presets; each output offers the ones listed in [forOutput]. */
+/** The equalizer's presets, the same for the phone speaker and headphones. */
 enum class SoundPreset(val label: String, val description: String, private val curve: EqCurve?) {
   OFF("Off", "The sound as it was recorded.", EqCurve.FLAT),
-  SPEAKER_CLEAR_VOICES(
-    "Clearer voices",
-    "Cuts deep bass the speaker can't play, so it stays clean when loud, and lifts the range where speech is easiest to follow.",
-    EqCurve(listOf(0, -2, 0, 5, 2), highPassHz = 180f),
-  ),
-  SPEAKER_FULLER(
-    "Fuller sound",
-    "Cuts deep bass the speaker can't play, and warms the low middle so soundtracks and music sound less thin.",
-    EqCurve(listOf(0, 3, 0, 2, 1), highPassHz = SPEAKER_HIGH_PASS_HZ),
-  ),
-  HEADPHONES_CLEAR_VOICES(
-    "Clearer voices",
-    "Lifts speech and lowers rumble a little.",
-    EqCurve(listOf(-2, -2, 1, 4, 1)),
-  ),
-  HEADPHONES_WARM(
-    "Warm and relaxed",
-    "A little more bass and softer treble, for long listening without tiring your ears.",
-    EqCurve(listOf(3, 1, 0, -1, -3)),
-  ),
-  HEADPHONES_CINEMA(
-    "Cinema",
-    "Deeper bass and a little more sparkle, for film soundtracks.",
-    EqCurve(listOf(6, 1, -1, 1, 2)),
-  ),
+  CLEAR_VOICES("Clearer voices", "Lifts the range where speech is easiest to follow, and lowers rumble.", EqCurve(listOf(-2, -2, 0, 4, 2))),
+  WARM("Warm", "Fuller low notes and softer treble, for long listening without tiring your ears.", EqCurve(listOf(2, 2, 0, -1, -3))),
+  CINEMA("Cinema", "Deeper bass and a little more sparkle, for film soundtracks.", EqCurve(listOf(6, 1, -1, 1, 2))),
   CUSTOM("Custom", "Your own setting for each band.", null),
   ;
 
   /** This preset's curve; null for [CUSTOM], whose curve is in the profile. */
   fun curveOrNull(): EqCurve? = curve
-
-  companion object {
-    fun forOutput(output: SoundOutput): List<SoundPreset> = when (output) {
-      SoundOutput.SPEAKER -> listOf(OFF, SPEAKER_CLEAR_VOICES, SPEAKER_FULLER, CUSTOM)
-      SoundOutput.HEADPHONES -> listOf(OFF, HEADPHONES_CLEAR_VOICES, HEADPHONES_WARM, HEADPHONES_CINEMA, CUSTOM)
-    }
-  }
 }
 
 /** Volume leveling: quiet sounds such as dialogue come up, loud ones such as explosions come down. */
@@ -99,16 +73,22 @@ enum class Leveling(val label: String, val description: String) {
   STRONG("Strong", "Keeps everything at a similar volume, for quiet places or noisy ones."),
 }
 
-/** One output's sound: its preset, its own custom setting, and volume leveling. */
+/**
+ * One output's sound: its preset, its own custom setting, and volume leveling. [onSpeaker] isn't
+ * saved: it's set for the phone speaker's profile, whose presets also cut deep bass.
+ */
 data class SoundProfile(
   val preset: SoundPreset = SoundPreset.OFF,
   val customGainsDb: List<Int> = EqCurve.FLAT.gainsDb,
-  /** Custom only: whether to cut bass below [SPEAKER_HIGH_PASS_HZ]. */
-  val customCutsDeepBass: Boolean = false,
   val leveling: Leveling = Leveling.OFF,
+  val onSpeaker: Boolean = false,
 ) {
   val curve: EqCurve
-    get() = preset.curveOrNull() ?: EqCurve(customGainsDb, SPEAKER_HIGH_PASS_HZ.takeIf { customCutsDeepBass })
+    get() {
+      val gains = preset.curveOrNull()?.gainsDb ?: customGainsDb
+      val cutsBass = onSpeaker && preset != SoundPreset.OFF
+      return EqCurve(gains, SPEAKER_HIGH_PASS_HZ.takeIf { cutsBass })
+    }
 
   /** Whether the sound is changed at all. */
   val isOff: Boolean get() = curve.isFlat && leveling == Leveling.OFF
@@ -116,8 +96,7 @@ data class SoundProfile(
   /** Switches to [preset]; choosing Custom starts from the curve in use, so it can be adjusted from there. */
   fun choose(preset: SoundPreset): SoundProfile {
     if (preset != SoundPreset.CUSTOM || this.preset == SoundPreset.CUSTOM) return copy(preset = preset)
-    val from = curve
-    return copy(preset = preset, customGainsDb = from.gainsDb, customCutsDeepBass = from.highPassHz != null)
+    return copy(preset = preset, customGainsDb = curve.gainsDb)
   }
 
   fun withGain(band: EqBand, db: Int): SoundProfile = copy(
@@ -150,7 +129,7 @@ data class SoundSettings(
   val headphones: SoundProfile = SoundProfile(),
 ) {
   operator fun get(output: SoundOutput): SoundProfile = when (output) {
-    SoundOutput.SPEAKER -> speaker
+    SoundOutput.SPEAKER -> speaker.copy(onSpeaker = true)
     SoundOutput.HEADPHONES -> headphones
   }
 

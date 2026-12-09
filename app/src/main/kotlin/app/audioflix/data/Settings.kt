@@ -58,7 +58,6 @@ class Settings(private val prefs: SharedPreferences) {
     prefs.edit()
       .putString("$key.preset", profile.preset.name)
       .putString("$key.custom", SoundProfile.formatGains(profile.customGainsDb))
-      .putBoolean("$key.customCutsBass", profile.customCutsDeepBass)
       .putString("$key.leveling", profile.leveling.name)
       .apply()
     _sound.value = _sound.value.with(output, profile)
@@ -68,13 +67,10 @@ class Settings(private val prefs: SharedPreferences) {
     val key = KEY_SOUND + output.name.lowercase()
     val preset = prefs.getString("$key.preset", null)
       ?.let { saved -> SoundPreset.entries.firstOrNull { it.name == saved } }
-      ?.takeIf { it in SoundPreset.forOutput(output) }
       ?: SoundPreset.OFF
     return SoundProfile(
       preset = preset,
       customGainsDb = SoundProfile.parseGains(prefs.getString("$key.custom", null)),
-      // The phone speaker can't play deep bass, so its custom setting cuts it unless turned off.
-      customCutsDeepBass = prefs.getBoolean("$key.customCutsBass", output == SoundOutput.SPEAKER),
       leveling = prefs.getString("$key.leveling", null)
         ?.let { saved -> Leveling.entries.firstOrNull { it.name == saved } }
         ?: Leveling.OFF,

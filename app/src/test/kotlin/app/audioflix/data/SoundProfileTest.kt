@@ -12,9 +12,18 @@ class SoundProfileTest {
   }
 
   @Test fun customStartsFromThePresetInUse() {
-    val custom = SoundProfile(preset = SoundPreset.SPEAKER_CLEAR_VOICES).choose(SoundPreset.CUSTOM)
-    assertEquals(SoundPreset.SPEAKER_CLEAR_VOICES.curveOrNull()!!.gainsDb, custom.customGainsDb)
-    assertTrue(custom.customCutsDeepBass)
+    val custom = SoundProfile(preset = SoundPreset.CLEAR_VOICES).choose(SoundPreset.CUSTOM)
+    assertEquals(SoundPreset.CLEAR_VOICES.curveOrNull()!!.gainsDb, custom.customGainsDb)
+  }
+
+  @Test fun onlyTheSpeakerCutsDeepBassAndNotWhenOff() {
+    val sound = SoundSettings(
+      speaker = SoundProfile(preset = SoundPreset.CUSTOM),
+      headphones = SoundProfile(preset = SoundPreset.CINEMA),
+    )
+    assertEquals(SPEAKER_HIGH_PASS_HZ, sound[SoundOutput.SPEAKER].curve.highPassHz)
+    assertEquals(null, sound[SoundOutput.HEADPHONES].curve.highPassHz)
+    assertTrue(SoundSettings()[SoundOutput.SPEAKER].isOff)
   }
 
   @Test fun customKeepsItsOwnSettingWhenChosenAgain() {
@@ -40,7 +49,7 @@ class SoundProfileTest {
     assertEquals("Strong volume leveling", SoundProfile(leveling = Leveling.STRONG).summary)
     assertEquals(
       "Cinema, gentle volume leveling",
-      SoundProfile(preset = SoundPreset.HEADPHONES_CINEMA, leveling = Leveling.GENTLE).summary,
+      SoundProfile(preset = SoundPreset.CINEMA, leveling = Leveling.GENTLE).summary,
     )
   }
 
