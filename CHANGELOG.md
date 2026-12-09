@@ -9,6 +9,8 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-09
+
 ### Added
 - Shorts, off unless you turn it on in Settings › Shorts: a tab between Library and Browse that plays one-minute clips from your downloaded titles, one after another. Swipe up for the next short and down for the previous one (with TalkBack, two fingers, or the Next short and Previous short actions). Continue from here plays the title from that moment, and Open title shows its page. After each swipe, TalkBack lands on the short itself: its number, title and play or pause, with its buttons and the top bar after it. While Shorts is on, it fills the space set aside for it with shorts in the background (not in battery saver), so the tab plays at once and swiping rarely waits; then it makes more as you swipe. Shorts are kept between visits, opening on the first one you haven't heard. Shorts skips the last part of titles you haven't finished, never plays the same moment twice, and learns from what you skip and what you hear to the end.
 - Settings has a Shorts page: turn Shorts on, then choose clips from all downloaded titles, ones you haven't played, ones you've played, or only parts you've already heard; movies, shows or both; how long each short is; whether to avoid spoilers, play the next short by itself, or open with a whoosh; and how much space shorts may take (100 MB unless you change it), after which the ones you've heard are removed, oldest first. You can also turn off learning or forget what Shorts has learned.
