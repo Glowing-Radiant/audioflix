@@ -9,6 +9,8 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-09
+
 ### Added
 - An equalizer, with separate settings for the phone speaker and for headphones. AudioFlix uses the right one by itself and switches when you connect or disconnect headphones. Choose Clearer voices, Warm or Cinema, or choose Custom and set five bands yourself, from bass to treble. On the phone speaker, each of them also cuts the deep bass it can't play, so it stays clear when loud. Find it in Settings under Sound.
 - Volume leveling, gentle or strong, so quiet dialogue comes up and loud explosions come down. Like the equalizer, it's set separately for the phone speaker and for headphones.
