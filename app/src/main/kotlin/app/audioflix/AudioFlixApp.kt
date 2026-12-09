@@ -15,6 +15,7 @@ import app.audioflix.download.DownloadQuota
 import app.audioflix.net.PersistentCookieJar
 import app.audioflix.net.createApiClient
 import app.audioflix.net.createHttpClient
+import app.audioflix.player.AudioOutputMonitor
 import app.audioflix.player.PlayerConnection
 import app.audioflix.preview.PreviewMaker
 import app.audioflix.provider.ProviderRegistry
@@ -85,6 +86,9 @@ class AppContainer(context: Context) {
 
   /** Audio files and zips other apps open in AudioFlix. */
   val openedFiles = OpenedFiles(context, this)
+
+  /** Phone speaker or headphones, for the sound settings. */
+  val audioOutput = AudioOutputMonitor(context)
 
   val player = PlayerConnection(context, library, providers, settings, appScope)
 

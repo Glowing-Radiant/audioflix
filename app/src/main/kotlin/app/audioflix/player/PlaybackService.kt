@@ -1,6 +1,7 @@
 package app.audioflix.player
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
 import androidx.annotation.OptIn
@@ -13,7 +14,10 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -26,6 +30,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -43,6 +48,7 @@ class PlaybackService : MediaSessionService() {
   private val scope = MainScope()
   private var saveLoop: Job? = null
   private val writeLock = Mutex()
+  private val sound = SoundProcessor()
 
   /** Where the current track was last seen, so it can be saved after the player moved on. */
   private var lastMediaId: String? = null
@@ -58,7 +64,8 @@ class PlaybackService : MediaSessionService() {
 
   override fun onCreate() {
     super.onCreate()
-    player = ExoPlayer.Builder(this)
+    applySoundSettings()
+    player = ExoPlayer.Builder(this, renderersFactory())
       .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory()))
       .setAudioAttributes(
         AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -94,6 +101,27 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+  /** The equalizer and volume leveling for the phone speaker or headphones, whichever is in use. */
+  private fun applySoundSettings() {
+    val settings = container.settings.sound
+    val output = container.audioOutput.output
+    sound.profile = settings.value[output.value]
+    scope.launch { combine(settings, output) { s, o -> s[o] }.collect { sound.profile = it } }
+  }
+
+  /** Adds the sound settings to the audio path, ahead of the speed change. */
+  private fun renderersFactory() = object : DefaultRenderersFactory(this) {
+    override fun buildAudioSink(
+      context: Context,
+      enableFloatOutput: Boolean,
+      enableAudioOutputPlaybackParams: Boolean,
+    ): AudioSink = DefaultAudioSink.Builder(context)
+      .setEnableFloatOutput(enableFloatOutput)
+      .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+      .setAudioProcessors(arrayOf(sound))
+      .build()
+  }
 
   /**
    * Local files are read directly; streams go through a disk cache. Chapters play as separate
@@ -155,6 +183,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
       if (isPlaying) {
+        container.audioOutput.refresh()
         rewindAfterPause()
       } else if (player.playbackState == Player.STATE_READY) {
         // Paused, or held back by a call; buffering and the end of the title aren't pauses.

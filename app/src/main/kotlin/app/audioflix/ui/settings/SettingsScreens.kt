@@ -58,6 +58,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.container
 import app.audioflix.data.AutoRewind
+import app.audioflix.data.SoundOutput
 import app.audioflix.data.UpdateConnections
 import app.audioflix.provider.CatalogProvider
 import app.audioflix.provider.FolderProvider
@@ -75,6 +76,7 @@ import kotlinx.coroutines.withContext
 /** The pages of Settings. Sources have one page each, named "source:<provider id>". */
 object SettingsSection {
   const val PLAYBACK = "playback"
+  const val SOUND = "sound"
   const val SHORTS = "shorts"
   const val DOWNLOADS = "downloads"
   const val UPDATES = "updates"
@@ -85,13 +87,14 @@ object SettingsSection {
   fun providerIdOf(section: String): String? = section.takeIf { it.startsWith(SOURCE) }?.removePrefix(SOURCE)
 }
 
-/** Settings, by category: playback, shorts, downloads, each source, and app updates. */
+/** Settings, by category: playback, sound, shorts, downloads, each source, and app updates. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(onOpenSection: (String) -> Unit) {
   val container = LocalContext.current.container
   val rewind by container.settings.autoRewind.collectAsStateWithLifecycle()
   val wifiOnly by container.settings.wifiOnly.collectAsStateWithLifecycle()
+  val sound by container.settings.sound.collectAsStateWithLifecycle()
   val shorts by container.settings.shorts.collectAsStateWithLifecycle()
   val updateState by container.updates.state.collectAsStateWithLifecycle()
 
@@ -105,6 +108,11 @@ fun SettingsScreen(onOpenSection: (String) -> Unit) {
           "Auto-rewind off"
         },
         onClick = { onOpenSection(SettingsSection.PLAYBACK) },
+      )
+      Category(
+        title = "Sound",
+        summary = SoundOutput.entries.joinToString(". ") { "${it.label}: ${sound[it].summary}" },
+        onClick = { onOpenSection(SettingsSection.SOUND) },
       )
       Category(
         title = "Shorts",
@@ -170,6 +178,7 @@ fun SettingsSectionScreen(section: String, onBack: () -> Unit, onOpenUpdate: () 
       SettingsPage(provider.displayName, onBack) { ProviderSettings(provider) }
     }
     section == SettingsSection.PLAYBACK -> SettingsPage("Playback", onBack) { PlaybackSettings() }
+    section == SettingsSection.SOUND -> SettingsPage("Sound", onBack) { SoundSettingsPage() }
     section == SettingsSection.SHORTS -> SettingsPage("Shorts", onBack) { ShortsSettingsPage() }
     section == SettingsSection.DOWNLOADS -> SettingsPage("Downloads and storage", onBack) { DownloadSettings() }
     else -> SettingsPage("App updates", onBack) { UpdateSettings(onOpenUpdate) }
