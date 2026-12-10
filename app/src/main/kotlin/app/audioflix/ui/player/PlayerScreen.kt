@@ -15,11 +15,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Forward
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Forward5
+import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Forward30
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Replay5
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Replay30
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.Button
@@ -46,7 +52,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -58,13 +66,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.audioflix.R
 import app.audioflix.container
 import app.audioflix.data.Leveling
 import app.audioflix.data.SoundPreset
 import app.audioflix.data.SoundProfile
 import app.audioflix.ui.LocalSnackbar
 import kotlinx.coroutines.launch
-import app.audioflix.player.PlaybackService
 import app.audioflix.player.PlayerUiState
 import app.audioflix.ui.formatDuration
 import app.audioflix.ui.library.addedText
@@ -74,11 +82,43 @@ private val speeds = listOf(0.75f, 1f, 1.1f, 1.25f, 1.5f, 1.75f, 2f)
 
 private fun speedLabel(speed: Float) = if (speed % 1f == 0f) "${speed.toInt()}x" else "${speed}x"
 
+/** The icon that matches how far the skip button moves. */
+private fun skipBackIcon(seconds: Int) = when (seconds) {
+  5 -> Icons.Filled.Replay5
+  10 -> Icons.Filled.Replay10
+  30 -> Icons.Filled.Replay30
+  else -> Icons.Filled.Replay
+}
+
+private fun skipForwardIcon(seconds: Int) = when (seconds) {
+  5 -> Icons.Filled.Forward5
+  10 -> Icons.Filled.Forward10
+  30 -> Icons.Filled.Forward30
+  else -> Icons.AutoMirrored.Filled.Forward
+}
+
+/** A skip button's icon, with custom art for the 15-second interval Material doesn't ship. */
+@Composable
+private fun SkipIcon(seconds: Int, forward: Boolean) {
+  val painter = when {
+    seconds == 15 && forward -> painterResource(R.drawable.ic_forward_15)
+    seconds == 15 -> painterResource(R.drawable.ic_replay_15)
+    forward -> rememberVectorPainter(skipForwardIcon(seconds))
+    else -> rememberVectorPainter(skipBackIcon(seconds))
+  }
+  Icon(
+    painter = painter,
+    contentDescription = if (forward) "Forward $seconds seconds" else "Back $seconds seconds",
+  )
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit, onOpenSoundSettings: () -> Unit) {
-  val player = LocalContext.current.container.player
+  val container = LocalContext.current.container
+  val player = container.player
   val state by player.state.collectAsStateWithLifecycle()
+  val skip by container.settings.skipIntervals.collectAsStateWithLifecycle()
 
   Scaffold(
     topBar = {
@@ -138,7 +178,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit, onOpenSoundSe
           Icon(Icons.Filled.SkipPrevious, contentDescription = if (state.trackCount > 1) "Previous $noun" else "Restart")
         }
         IconButton(onClick = player::seekBack, modifier = Modifier.size(56.dp)) {
-          Icon(Icons.Filled.Replay10, contentDescription = "Back ${PlaybackService.SEEK_BACK_MS / 1000} seconds")
+          SkipIcon(skip.backSeconds, forward = false)
         }
         FilledIconButton(onClick = player::togglePlayPause, modifier = Modifier.size(80.dp)) {
           Icon(
@@ -148,7 +188,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit, onOpenSoundSe
           )
         }
         IconButton(onClick = player::seekForward, modifier = Modifier.size(56.dp)) {
-          Icon(Icons.Filled.Forward30, contentDescription = "Forward ${PlaybackService.SEEK_FORWARD_MS / 1000} seconds")
+          SkipIcon(skip.forwardSeconds, forward = true)
         }
         IconButton(
           onClick = player::next,

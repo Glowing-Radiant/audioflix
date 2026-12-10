@@ -58,6 +58,7 @@ import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.container
 import app.audioflix.data.AutoRewind
+import app.audioflix.data.SkipIntervals
 import app.audioflix.data.SoundOutput
 import app.audioflix.data.UpdateConnections
 import app.audioflix.provider.CatalogProvider
@@ -93,6 +94,7 @@ object SettingsSection {
 fun SettingsScreen(onOpenSection: (String) -> Unit) {
   val container = LocalContext.current.container
   val rewind by container.settings.autoRewind.collectAsStateWithLifecycle()
+  val skip by container.settings.skipIntervals.collectAsStateWithLifecycle()
   val wifiOnly by container.settings.wifiOnly.collectAsStateWithLifecycle()
   val sound by container.settings.sound.collectAsStateWithLifecycle()
   val shorts by container.settings.shorts.collectAsStateWithLifecycle()
@@ -102,11 +104,12 @@ fun SettingsScreen(onOpenSection: (String) -> Unit) {
     Column(Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState())) {
       Category(
         title = "Playback",
-        summary = if (rewind.enabled) {
-          "Auto-rewind on: ${seconds(rewind.shortSeconds)}, or ${seconds(rewind.longSeconds)} after ${minutes(rewind.longPauseMinutes)}"
-        } else {
-          "Auto-rewind off"
-        },
+        summary = "Back ${seconds(skip.backSeconds)}, forward ${seconds(skip.forwardSeconds)}. " +
+          if (rewind.enabled) {
+            "Auto-rewind on: ${seconds(rewind.shortSeconds)}, or ${seconds(rewind.longSeconds)} after ${minutes(rewind.longPauseMinutes)}"
+          } else {
+            "Auto-rewind off"
+          },
         onClick = { onOpenSection(SettingsSection.PLAYBACK) },
       )
       Category(
@@ -210,7 +213,30 @@ private fun SettingsPage(title: String, onBack: () -> Unit, content: @Composable
 private fun PlaybackSettings() {
   val settings = LocalContext.current.container.settings
   val rewind by settings.autoRewind.collectAsStateWithLifecycle()
+  val skip by settings.skipIntervals.collectAsStateWithLifecycle()
 
+  Heading("Skip buttons")
+  DropdownSelector(
+    label = "Back button skips",
+    options = SkipIntervals.BACK_CHOICES,
+    selected = skip.backSeconds,
+    optionLabel = ::seconds,
+    onSelect = { settings.setSkipIntervals(skip.copy(backSeconds = it)) },
+    modifier = Modifier.fillMaxWidth(),
+  )
+  DropdownSelector(
+    label = "Forward button skips",
+    options = SkipIntervals.FORWARD_CHOICES,
+    selected = skip.forwardSeconds,
+    optionLabel = ::seconds,
+    onSelect = { settings.setSkipIntervals(skip.copy(forwardSeconds = it)) },
+    modifier = Modifier.fillMaxWidth(),
+  )
+  Text(
+    "How far the player's back and forward buttons move. The lock screen and headset controls use the same amounts.",
+    style = MaterialTheme.typography.bodySmall,
+  )
+  HorizontalDivider()
   Heading("Auto-rewind")
   SwitchRow(
     title = "Rewind when resuming",
