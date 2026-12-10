@@ -2,14 +2,18 @@ package app.audioflix.download
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import app.audioflix.AudioFlixApp
+import app.audioflix.MainActivity
 import app.audioflix.data.DownloadStatus
 import app.audioflix.data.LibraryItem
 import app.audioflix.data.Track
@@ -77,16 +81,20 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         MediaInstaller.scanTracks(dir, key)
       }
       if (tracks.isEmpty()) {
-        dao.setStatus(key, DownloadStatus.FAILED, "The download didn't contain any audio files")
+        val message = "The download didn't contain any audio files"
+        dao.setStatus(key, DownloadStatus.FAILED, message)
+        notifyResult(key, item.title, success = false, error = message)
         return Result.failure()
       }
       saveTracks(item, tracks, files)
       dao.setStatus(key, DownloadStatus.COMPLETED)
+      notifyResult(key, item.title, success = true)
       Result.success()
     } catch (e: CancellationException) {
       throw e
     } catch (e: AuthRequiredException) {
       dao.setStatus(key, DownloadStatus.FAILED, e.message)
+      notifyResult(key, item.title, success = false, error = e.message)
       Result.failure()
     } catch (e: Exception) {
       val message = e.message ?: e.javaClass.simpleName
@@ -95,6 +103,7 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
         Result.retry()
       } else {
         dao.setStatus(key, DownloadStatus.FAILED, message)
+        notifyResult(key, item.title, success = false, error = message)
         Result.failure()
       }
     }
@@ -299,6 +308,40 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     if (newIndex != null && newIndex != item.currentTrackIndex) dao.setCurrentTrack(item.key, newIndex)
   }
 
+  /**
+   * Says a download finished or failed. WorkManager removes the progress notification when the
+   * work ends, which left nothing to say it was done (or why it wasn't), so this is its own
+   * notification, readable by TalkBack and tapping through to the app.
+   */
+  private fun notifyResult(key: String, title: String, success: Boolean, error: String? = null) {
+    val context = applicationContext
+    if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+    val manager = context.getSystemService(NotificationManager::class.java)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(RESULT_CHANNEL) == null) {
+      manager.createNotificationChannel(
+        NotificationChannel(RESULT_CHANNEL, "Download results", NotificationManager.IMPORTANCE_DEFAULT),
+      )
+    }
+    val open = PendingIntent.getActivity(
+      context,
+      0,
+      Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+      PendingIntent.FLAG_IMMUTABLE,
+    )
+    val text = if (success) "Download complete" else "Download failed: ${error ?: "unknown error"}"
+    val notification = NotificationCompat.Builder(context, RESULT_CHANNEL)
+      .setSmallIcon(if (success) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
+      .setContentTitle(title)
+      .setContentText(text)
+      .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+      .setContentIntent(open)
+      .setCategory(NotificationCompat.CATEGORY_STATUS)
+      .setAutoCancel(true)
+      .build()
+    // The progress notification uses the same id space, so these are kept apart by tag.
+    runCatching { manager.notify(RESULT_TAG, key.hashCode(), notification) }
+  }
+
   private fun foregroundInfo(id: Int, title: String, downloaded: Long, total: Long): ForegroundInfo {
     val manager = applicationContext.getSystemService(NotificationManager::class.java)
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && manager.getNotificationChannel(CHANNEL) == null) {
@@ -326,6 +369,8 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
     const val KEY_ITEM = "item"
     const val TAG = "download"
     private const val CHANNEL = "downloads"
+    private const val RESULT_CHANNEL = "download-results"
+    private const val RESULT_TAG = "download-result"
     private const val MAX_RETRIES = 3
     const val PART_SUFFIX = ".part"
   }
