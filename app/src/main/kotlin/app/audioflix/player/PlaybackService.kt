@@ -1,10 +1,13 @@
 package app.audioflix.player
 
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.os.SystemClock
 import androidx.annotation.OptIn
+import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -60,6 +63,10 @@ class PlaybackService : MediaSessionService() {
   private var fader: Job? = null
   private val whoosh by lazy { ShortsWhoosh(this, scope) }
 
+  /** The sleep timer's countdown, while it runs, and how loud its fade-out lets playback be. */
+  private var sleepCountdown: Job? = null
+  private var sleepLevel = 1f
+
   /** Where the current track was last seen, so it can be saved after the player moved on. */
   private var lastMediaId: String? = null
   private var lastPositionMs = 0L
@@ -94,7 +101,8 @@ class PlaybackService : MediaSessionService() {
         player.setSeekForwardIncrementMs(skip.forwardMs)
       }
     }
-    scope.launch { container.settings.shorts.collect { pauseAfterShort() } }
+    scope.launch { container.settings.shorts.collect { updatePauseAtEnd() } }
+    watchSleepTimer()
     scope.launch {
       container.settings.shorts.map { it.enabled && it.whoosh }.distinctUntilChanged().collect { if (it) whoosh.prepare() }
     }
@@ -121,6 +129,66 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+  /**
+   * Runs the sleep timer: counts it down while it's on, pauses at the end of the episode when
+   * that's what was chosen, and passes on the screen turning on and off.
+   */
+  private fun watchSleepTimer() {
+    val timer = container.sleepTimer
+    scope.launch {
+      timer.state.map { it is SleepTimerState.Counting }.distinctUntilChanged().collect { counting ->
+        sleepCountdown?.cancel()
+        if (counting) sleepCountdown = scope.launch { countDownSleepTimer() } else setSleepLevel(1f)
+      }
+    }
+    scope.launch {
+      timer.state.map { it == SleepTimerState.EndOfTrack }.distinctUntilChanged().collect { updatePauseAtEnd() }
+    }
+    ContextCompat.registerReceiver(
+      this,
+      screenReceiver,
+      IntentFilter().apply {
+        addAction(Intent.ACTION_SCREEN_ON)
+        addAction(Intent.ACTION_SCREEN_OFF)
+      },
+      ContextCompat.RECEIVER_NOT_EXPORTED,
+    )
+  }
+
+  /** Feeds the sleep timer the time that passes while audio plays, fades by it, and pauses when it runs out. */
+  private suspend fun countDownSleepTimer() {
+    val timer = container.sleepTimer
+    var last = SystemClock.elapsedRealtime()
+    while (scope.isActive) {
+      delay(SLEEP_TICK_MS)
+      val now = SystemClock.elapsedRealtime()
+      val expired = timer.tick(now - last, player.isPlaying)
+      last = now
+      if (expired) {
+        player.pause()
+        setSleepLevel(1f)
+        return
+      }
+      setSleepLevel(timer.volume(container.settings.sleepTimer.value.fadeSeconds))
+    }
+  }
+
+  private val screenReceiver = object : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+      val settings = container.settings.sleepTimer.value
+      when (intent.action) {
+        Intent.ACTION_SCREEN_ON -> container.sleepTimer.onScreenOn(settings)
+        Intent.ACTION_SCREEN_OFF -> container.sleepTimer.onScreenOff(settings, player.isPlaying)
+      }
+    }
+  }
+
+  private fun setSleepLevel(level: Float) {
+    if (level == sleepLevel) return
+    sleepLevel = level
+    player.volume = if (isShort()) shortVolume() * sleepLevel else sleepLevel
+  }
 
   /**
    * The equalizer and volume leveling for the phone speaker or headphones, whichever is in use.
@@ -164,6 +232,8 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onDestroy() {
+    unregisterReceiver(screenReceiver)
+    sleepCountdown?.cancel()
     snapshot()
     save()
     saveLoop?.cancel()
@@ -201,7 +271,7 @@ class PlaybackService : MediaSessionService() {
         }
       }
       lastMediaId = mediaItem?.mediaId
-      pauseAfterShort()
+      updatePauseAtEnd()
       val short = MediaIds.shortOf(mediaItem?.mediaId) != null
       playingShort.value = short
       if (short && player.playWhenReady && container.settings.shorts.value.whoosh) whoosh.play()
@@ -228,6 +298,14 @@ class PlaybackService : MediaSessionService() {
     override fun onPlaybackStateChanged(playbackState: Int) {
       if (playbackState == Player.STATE_ENDED) {
         lastMediaId?.let { complete(it, isLast = !player.hasNextMediaItem()) }
+        // The title ended: an "end of episode" timer has nothing left to wait for.
+        container.sleepTimer.onTrackEndPause()
+      }
+    }
+
+    override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+      if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM) {
+        container.sleepTimer.onTrackEndPause()
       }
     }
 
@@ -250,23 +328,24 @@ class PlaybackService : MediaSessionService() {
    * is otherwise left at full.
    */
   private fun fadeShort() {
-    fun isShort() = MediaIds.shortOf(player.currentMediaItem?.mediaId) != null
     if (!isShort()) {
       fader?.cancel()
       fader = null
-      player.volume = 1f
+      player.volume = sleepLevel
       return
     }
-    player.volume = shortVolume()
+    player.volume = shortVolume() * sleepLevel
     if (fader?.isActive == true || !player.isPlaying) return
     fader = scope.launch {
       while (isActive && player.isPlaying && isShort()) {
-        player.volume = shortVolume()
+        player.volume = shortVolume() * sleepLevel
         delay(FADE_STEP_MS)
       }
-      if (!isShort()) player.volume = 1f
+      if (!isShort()) player.volume = sleepLevel
     }
   }
+
+  private fun isShort() = MediaIds.shortOf(player.currentMediaItem?.mediaId) != null
 
   private fun shortVolume(): Float {
     val position = player.currentPosition
@@ -276,10 +355,13 @@ class PlaybackService : MediaSessionService() {
     return level * level
   }
 
-  /** Shorts pause when each ends, unless the next should play by itself. */
-  private fun pauseAfterShort() {
-    player.pauseAtEndOfMediaItems = MediaIds.shortOf(player.currentMediaItem?.mediaId) != null &&
-      !container.settings.shorts.value.autoAdvance
+  /**
+   * Playback pauses at the end of the episode or chapter when the sleep timer is set to, and at the
+   * end of each short unless the next should play by itself.
+   */
+  private fun updatePauseAtEnd() {
+    player.pauseAtEndOfMediaItems = container.sleepTimer.state.value == SleepTimerState.EndOfTrack ||
+      (isShort() && !container.settings.shorts.value.autoAdvance)
   }
 
   /** Goes back a little on resuming, per the auto-rewind setting, never past the track's start. */
@@ -323,6 +405,7 @@ class PlaybackService : MediaSessionService() {
     private const val FADE_IN_MS = 400f
     private const val FADE_OUT_MS = 1_500f
     private const val FADE_STEP_MS = 25L
+    private const val SLEEP_TICK_MS = 250L
   }
 }
 

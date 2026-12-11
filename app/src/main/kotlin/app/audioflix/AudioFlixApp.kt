@@ -17,6 +17,7 @@ import app.audioflix.net.createApiClient
 import app.audioflix.net.createHttpClient
 import app.audioflix.player.AudioOutputMonitor
 import app.audioflix.player.PlayerConnection
+import app.audioflix.player.SleepTimer
 import app.audioflix.preview.PreviewMaker
 import app.audioflix.provider.ProviderRegistry
 import app.audioflix.shorts.ShortsEngine
@@ -91,6 +92,9 @@ class AppContainer(context: Context) {
   val audioOutput = AudioOutputMonitor(context)
 
   val player = PlayerConnection(context, library, providers, settings, appScope)
+
+  /** The sleep timer: set from the player, run by the playback service. */
+  val sleepTimer = SleepTimer()
 
   /** Recently streamed audio, shared by every playback session (a cache directory has one owner). */
   @OptIn(UnstableApi::class)

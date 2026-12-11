@@ -56,6 +56,29 @@ class Settings(private val prefs: SharedPreferences) {
     _autoRewind.value = value
   }
 
+  private val _sleepTimer = MutableStateFlow(
+    SleepTimerSettings.of(
+      defaultMinutes = prefs.getInt(KEY_SLEEP_MINUTES, SleepTimerSettings.DEFAULT_MINUTES),
+      resetOnScreenOn = prefs.getBoolean(KEY_SLEEP_RESET_ON, false),
+      startOnScreenOff = prefs.getBoolean(KEY_SLEEP_START_OFF, false),
+      fadeSeconds = prefs.getInt(KEY_SLEEP_FADE, SleepTimerSettings.DEFAULT_FADE),
+    ),
+  )
+
+  /** How the sleep timer starts, how long it runs and how it ends. */
+  val sleepTimer: StateFlow<SleepTimerSettings> = _sleepTimer.asStateFlow()
+
+  fun setSleepTimer(value: SleepTimerSettings) {
+    val valid = SleepTimerSettings.of(value.defaultMinutes, value.resetOnScreenOn, value.startOnScreenOff, value.fadeSeconds)
+    prefs.edit()
+      .putInt(KEY_SLEEP_MINUTES, valid.defaultMinutes)
+      .putBoolean(KEY_SLEEP_RESET_ON, valid.resetOnScreenOn)
+      .putBoolean(KEY_SLEEP_START_OFF, valid.startOnScreenOff)
+      .putInt(KEY_SLEEP_FADE, valid.fadeSeconds)
+      .apply()
+    _sleepTimer.value = valid
+  }
+
   private val _sound = MutableStateFlow(
     SoundSettings(speaker = loadSound(SoundOutput.SPEAKER), headphones = loadSound(SoundOutput.HEADPHONES)),
   )
@@ -180,6 +203,10 @@ class Settings(private val prefs: SharedPreferences) {
     const val KEY_REWIND_LONG = "player.rewind.longSeconds"
     const val KEY_REWIND_AFTER = "player.rewind.longPauseMinutes"
     const val KEY_SOUND = "player.sound."
+    const val KEY_SLEEP_MINUTES = "player.sleep.defaultMinutes"
+    const val KEY_SLEEP_RESET_ON = "player.sleep.resetOnScreenOn"
+    const val KEY_SLEEP_START_OFF = "player.sleep.startOnScreenOff"
+    const val KEY_SLEEP_FADE = "player.sleep.fadeSeconds"
     const val KEY_SHORTS = "shorts."
   }
 }
@@ -243,6 +270,35 @@ data class SkipIntervals(
     fun of(backSeconds: Int, forwardSeconds: Int) = SkipIntervals(
       backSeconds = backSeconds.takeIf { it in BACK_CHOICES } ?: DEFAULT_BACK,
       forwardSeconds = forwardSeconds.takeIf { it in FORWARD_CHOICES } ?: DEFAULT_FORWARD,
+    )
+  }
+}
+
+/**
+ * The sleep timer: how long it runs when turned on from the player ([defaultMinutes]), whether
+ * waking the screen starts it over ([resetOnScreenOn]), whether the screen going off starts it
+ * ([startOnScreenOff]), and how long the volume fades before playback pauses ([fadeSeconds], 0 for
+ * no fade).
+ */
+data class SleepTimerSettings(
+  val defaultMinutes: Int = DEFAULT_MINUTES,
+  val resetOnScreenOn: Boolean = false,
+  val startOnScreenOff: Boolean = false,
+  val fadeSeconds: Int = DEFAULT_FADE,
+) {
+  companion object {
+    const val DEFAULT_MINUTES = 30
+    const val DEFAULT_FADE = 30
+
+    val MINUTE_CHOICES = listOf(5, 10, 15, 20, 30, 45, 60, 90, 120)
+    val FADE_CHOICES = listOf(0, 10, 30, 60)
+
+    /** The saved choices, with the default for any the app doesn't offer. */
+    fun of(defaultMinutes: Int, resetOnScreenOn: Boolean, startOnScreenOff: Boolean, fadeSeconds: Int) = SleepTimerSettings(
+      defaultMinutes = defaultMinutes.takeIf { it in MINUTE_CHOICES } ?: DEFAULT_MINUTES,
+      resetOnScreenOn = resetOnScreenOn,
+      startOnScreenOff = startOnScreenOff,
+      fadeSeconds = fadeSeconds.takeIf { it in FADE_CHOICES } ?: DEFAULT_FADE,
     )
   }
 }

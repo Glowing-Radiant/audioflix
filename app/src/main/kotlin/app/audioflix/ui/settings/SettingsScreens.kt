@@ -59,6 +59,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.container
 import app.audioflix.data.AutoRewind
 import app.audioflix.data.SkipIntervals
+import app.audioflix.data.SleepTimerSettings
 import app.audioflix.data.SoundOutput
 import app.audioflix.data.UpdateConnections
 import app.audioflix.provider.CatalogProvider
@@ -214,6 +215,7 @@ private fun PlaybackSettings() {
   val settings = LocalContext.current.container.settings
   val rewind by settings.autoRewind.collectAsStateWithLifecycle()
   val skip by settings.skipIntervals.collectAsStateWithLifecycle()
+  val sleep by settings.sleepTimer.collectAsStateWithLifecycle()
 
   Heading("Skip buttons")
   DropdownSelector(
@@ -234,6 +236,46 @@ private fun PlaybackSettings() {
   )
   Text(
     "How far the player's back and forward buttons move. The lock screen and headset controls use the same amounts.",
+    style = MaterialTheme.typography.bodySmall,
+  )
+  HorizontalDivider()
+  Heading("Sleep timer")
+  DropdownSelector(
+    label = "Sleep timer length",
+    options = SleepTimerSettings.MINUTE_CHOICES,
+    selected = sleep.defaultMinutes,
+    optionLabel = ::minutes,
+    onSelect = { settings.setSleepTimer(sleep.copy(defaultMinutes = it)) },
+    modifier = Modifier.fillMaxWidth(),
+  )
+  Text(
+    "How long the sleep timer runs when you turn it on from the player. Touch and hold the player's " +
+      "Sleep timer button for other lengths or the end of the episode.",
+    style = MaterialTheme.typography.bodySmall,
+  )
+  SwitchRow(
+    title = "Start over when the screen turns on",
+    description = "While the sleep timer is running, waking the phone starts it again from its full length.",
+    checked = sleep.resetOnScreenOn,
+    onChange = { settings.setSleepTimer(sleep.copy(resetOnScreenOn = it)) },
+  )
+  SwitchRow(
+    title = "Start when the screen turns off",
+    description = "Each time the screen goes off while something is playing, the sleep timer starts from " +
+      "its full length, even if you didn't turn it on.",
+    checked = sleep.startOnScreenOff,
+    onChange = { settings.setSleepTimer(sleep.copy(startOnScreenOff = it)) },
+  )
+  DropdownSelector(
+    label = "Fade out before pausing",
+    options = SleepTimerSettings.FADE_CHOICES,
+    selected = sleep.fadeSeconds,
+    optionLabel = { if (it == 0) "No fade" else seconds(it) },
+    onSelect = { settings.setSleepTimer(sleep.copy(fadeSeconds = it)) },
+    modifier = Modifier.fillMaxWidth(),
+  )
+  Text(
+    "The timer only counts down while something is playing, so pausing holds it.",
     style = MaterialTheme.typography.bodySmall,
   )
   HorizontalDivider()

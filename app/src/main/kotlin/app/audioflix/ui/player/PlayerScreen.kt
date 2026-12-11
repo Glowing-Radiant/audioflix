@@ -205,6 +205,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit, onOpenSoundSe
       ) {
         SpeedButton(state.speed, onSelect = player::setSpeed)
         SoundButton(onOpenSoundSettings)
+        SleepTimerButton(noun = noun, severalTracks = state.trackCount > 1)
         state.itemKey?.let { key -> OutlinedButton(onClick = { onOpenItem(key) }) { Text("${noun.replaceFirstChar(Char::uppercase)}s and details") } }
       }
       state.itemKey?.let { AddToLibraryButton(it, state.itemTitle) }
