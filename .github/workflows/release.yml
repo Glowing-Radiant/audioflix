@@ -73,7 +73,10 @@ jobs:
           apk="audioflix-$VERSION.apk"
           cp app/build/outputs/apk/release/app-release.apk "$apk"
           "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)/apksigner" verify "$apk"
-          gh release create "$GITHUB_REF_NAME" "$apk" \
+          # Same APK under a fixed name, so the website can link to
+          # releases/latest/download/audioflix.apk and never go stale.
+          cp "$apk" audioflix.apk
+          gh release create "$GITHUB_REF_NAME" "$apk" audioflix.apk \
             --title "AudioFlix $VERSION" \
             --notes-file release-notes.md \
             --verify-tag
