@@ -155,7 +155,6 @@ fun FolderHomeContent(
     } else item(key = "link") {
       val searching = provider.searchable && linkText.isNotBlank() && !provider.isLink(linkText)
       Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(provider.linkHelp, style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
           value = linkText,
           onValueChange = onLinkChange,
@@ -286,7 +285,6 @@ private fun FolderPicker(provider: LocalFolderProvider, onOpenFolderId: (String)
     }
   }
   Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Text(provider.linkHelp, style = MaterialTheme.typography.bodyMedium)
     Button(onClick = {
       error = null
       picker.launch(null)
@@ -444,7 +442,6 @@ private fun FolderContent(
             Button(onClick = { onStream(self) }) { Text("$streamVerb this ${names.folder}") }
             OutlinedButton(onClick = { onAdd(self) }) { Text("More options") }
           }
-          Text(provider.wholeFolderHelp, style = MaterialTheme.typography.bodySmall)
         }
       }
       HorizontalDivider()
@@ -573,7 +570,6 @@ fun AddToLibraryDialog(
   onDownload: () -> Unit,
   onDismiss: () -> Unit,
 ) {
-  val sourceName = provider.displayName
   val local = provider.isLocal
   AlertDialog(
     onDismissRequest = onDismiss,
@@ -581,36 +577,7 @@ fun AddToLibraryDialog(
     text = {
       Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         choice.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-        choice.item.description?.let {
-          Text("Description", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
-          Text(it, style = MaterialTheme.typography.bodyMedium)
-          HorizontalDivider(Modifier.padding(vertical = 4.dp))
-        }
-        if (!choice.canStream) {
-          Text(
-            if (local) "This is a zip file, so it can't be played in place. Copying it into AudioFlix unpacks it."
-            else "This is a zip file, so it can't be streamed. Downloading saves it to the phone and unpacks it.",
-          )
-        } else if (local) {
-          Text("Play plays the files from the folder now, without adding them to your library.")
-          Text("Add to library keeps it in your library, still playing from the folder. If the files are moved or deleted, AudioFlix can't play them any more.")
-          Text("Copy into AudioFlix keeps a copy of its own, so the files in the folder can be moved or deleted. Zip files are unpacked.")
-          if (choice.isFolder) {
-            Text("Zip files in the folder are only included when copying.", style = MaterialTheme.typography.bodySmall)
-          }
-        } else {
-          Text("Stream plays it now from $sourceName, without adding it to your library. It needs an internet connection and takes no space on the phone.")
-          Text("Add to library keeps it in your library to stream later.")
-          Text("Download saves it to the phone so you can listen offline. Zip files are unpacked.")
-          Text(
-            "Your listening progress is kept either way. A streamed title can be added to your library or downloaded later from its page.",
-            style = MaterialTheme.typography.bodySmall,
-          )
-          // Only folders of files can hold zips; a podcast's episodes are never zips.
-          if (choice.isFolder && provider.names == EntryNames()) {
-            Text("Zip files in the folder can't be streamed; they're only included when downloading.", style = MaterialTheme.typography.bodySmall)
-          }
-        }
+        choice.item.description?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
       }
     },
     confirmButton = {

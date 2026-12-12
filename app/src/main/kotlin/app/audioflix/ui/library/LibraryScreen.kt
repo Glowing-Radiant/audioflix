@@ -177,11 +177,6 @@ private fun EmptyLibrary(onBrowse: () -> Unit) {
     horizontalAlignment = Alignment.CenterHorizontally,
   ) {
     Text("Your library is empty", style = MaterialTheme.typography.titleLarge)
-    Text(
-      "Find a movie or show and download it. It will show up here with your listening progress.",
-      modifier = Modifier.padding(vertical = 16.dp),
-      style = MaterialTheme.typography.bodyLarge,
-    )
     Button(onClick = onBrowse) { Text("Browse titles") }
   }
 }

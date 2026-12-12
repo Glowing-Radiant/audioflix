@@ -64,7 +64,6 @@ import app.audioflix.data.SoundOutput
 import app.audioflix.data.UpdateConnections
 import app.audioflix.provider.podcast.PodcastProvider
 import app.audioflix.provider.CatalogProvider
-import app.audioflix.provider.FolderProvider
 import app.audioflix.provider.LoginResult
 import app.audioflix.ui.DropdownSelector
 import app.audioflix.ui.browse.limitReachedText
@@ -83,6 +82,7 @@ object SettingsSection {
   const val SHORTS = "shorts"
   const val DOWNLOADS = "downloads"
   const val UPDATES = "updates"
+  const val HELP = "help"
   private const val SOURCE = "source:"
 
   fun source(providerId: String) = SOURCE + providerId
@@ -147,7 +147,7 @@ fun SettingsScreen(onOpenSection: (String) -> Unit) {
         )
         Category(
           title = provider.displayName,
-          summary = parts.joinToString(", ").ifEmpty { "No account needed" },
+          summary = parts.joinToString(", ").ifEmpty { null },
           onClick = { onOpenSection(SettingsSection.source(provider.id)) },
         )
       }
@@ -158,16 +158,17 @@ fun SettingsScreen(onOpenSection: (String) -> Unit) {
           ?: "Version ${container.updates.installed}",
         onClick = { onOpenSection(SettingsSection.UPDATES) },
       )
+      Category(title = "Help", summary = null, onClick = { onOpenSection(SettingsSection.HELP) })
     }
   }
 }
 
 @Composable
-private fun Category(title: String, summary: String, onClick: () -> Unit) {
+private fun Category(title: String, summary: String?, onClick: () -> Unit) {
   ListItem(
     modifier = Modifier.clickable(onClickLabel = "Open", onClick = onClick),
     headlineContent = { Text(title) },
-    supportingContent = { Text(summary) },
+    supportingContent = summary?.let { { Text(it) } },
   )
   HorizontalDivider()
 }
@@ -186,6 +187,7 @@ fun SettingsSectionScreen(section: String, onBack: () -> Unit, onOpenUpdate: () 
     section == SettingsSection.SOUND -> SettingsPage("Sound", onBack) { SoundSettingsPage() }
     section == SettingsSection.SHORTS -> SettingsPage("Shorts", onBack) { ShortsSettingsPage() }
     section == SettingsSection.DOWNLOADS -> SettingsPage("Downloads and storage", onBack) { DownloadSettings() }
+    section == SettingsSection.HELP -> SettingsPage("Help", onBack) { HelpPage() }
     else -> SettingsPage("App updates", onBack) { UpdateSettings(onOpenUpdate) }
   }
 }
@@ -235,10 +237,6 @@ private fun PlaybackSettings() {
     onSelect = { settings.setSkipIntervals(skip.copy(forwardSeconds = it)) },
     modifier = Modifier.fillMaxWidth(),
   )
-  Text(
-    "How far the player's back and forward buttons move. The lock screen and headset controls use the same amounts.",
-    style = MaterialTheme.typography.bodySmall,
-  )
   HorizontalDivider()
   Heading("Sleep timer")
   DropdownSelector(
@@ -248,11 +246,6 @@ private fun PlaybackSettings() {
     optionLabel = ::minutes,
     onSelect = { settings.setSleepTimer(sleep.copy(defaultMinutes = it)) },
     modifier = Modifier.fillMaxWidth(),
-  )
-  Text(
-    "How long the sleep timer runs when you turn it on from the player. Touch and hold the player's " +
-      "Sleep timer button for other lengths or the end of the episode.",
-    style = MaterialTheme.typography.bodySmall,
   )
   SwitchRow(
     title = "Start over when the screen turns on",
@@ -274,10 +267,6 @@ private fun PlaybackSettings() {
     optionLabel = { if (it == 0) "No fade" else seconds(it) },
     onSelect = { settings.setSleepTimer(sleep.copy(fadeSeconds = it)) },
     modifier = Modifier.fillMaxWidth(),
-  )
-  Text(
-    "The timer only counts down while something is playing, so pausing holds it.",
-    style = MaterialTheme.typography.bodySmall,
   )
   HorizontalDivider()
   Heading("Auto-rewind")
@@ -313,11 +302,6 @@ private fun PlaybackSettings() {
       onSelect = { settings.setAutoRewind(rewind.copy(longPauseMinutes = it)) },
       modifier = Modifier.fillMaxWidth(),
     )
-    Text(
-      "It also applies to pauses from phone calls, headphones being unplugged, and the app being closed. " +
-        "It never goes back past the start of the current track.",
-      style = MaterialTheme.typography.bodySmall,
-    )
   }
 }
 
@@ -344,10 +328,6 @@ private fun DownloadSettings() {
   Text(
     if (storageUsed < 0) "Calculating storage used…" else "Library uses ${formatBytes(storageUsed)} on this device.",
     style = MaterialTheme.typography.bodyMedium,
-  )
-  Text(
-    "Faster downloads, over several connections at once, are set for each source under Sources in Settings.",
-    style = MaterialTheme.typography.bodySmall,
   )
 }
 
@@ -385,21 +365,16 @@ private fun UpdateSettings(onOpenUpdate: () -> Unit) {
     onSelect = container.settings::setUpdateConnections,
     modifier = Modifier.fillMaxWidth(),
   )
-  Text(
-    "More connections at once usually make updates download faster, but on a weak or patchy " +
-      "network fewer can be more dependable. If a download keeps failing, choose fewer. Whatever you " +
-      "choose, AudioFlix drops to fewer connections by itself when the connection keeps dropping, " +
-      "and checks every update is complete and undamaged before installing it.",
-    style = MaterialTheme.typography.bodySmall,
-  )
 }
 
 /** A source's page: its account, faster downloads, and links to the people behind it. */
 @Composable
 private fun ProviderSettings(provider: CatalogProvider) {
   val settings = LocalContext.current.container.settings
-  Heading("Account")
-  ProviderAccount(provider)
+  if (provider.requiresLogin) {
+    Heading("Account")
+    ProviderAccount(provider)
+  }
 
   if (provider is PodcastProvider) PodcastSettingsSection(provider)
 
@@ -412,25 +387,6 @@ private fun ProviderSettings(provider: CatalogProvider) {
       description = provider.fastDownloadsNote,
       checked = fast,
       onChange = { settings.setFastDownloads(provider.id, it) },
-    )
-    Text(
-      if (provider.fastDownloadsDefault) "On unless you turn it off." else "Off unless you turn it on.",
-      style = MaterialTheme.typography.bodySmall,
-    )
-  }
-
-  if (provider is FolderProvider) {
-    val saved by provider.savedFolders.collectAsStateWithLifecycle()
-    HorizontalDivider()
-    Heading(provider.savedHeading)
-    val noun = provider.names.folder
-    Text(
-      when (saved.size) {
-        0 -> "None yet. Open one from Browse."
-        1 -> "1 $noun, listed in Browse."
-        else -> "${saved.size} ${noun}s, listed in Browse."
-      },
-      style = MaterialTheme.typography.bodyMedium,
     )
   }
 
@@ -461,10 +417,7 @@ private fun ProviderAccount(provider: CatalogProvider) {
     }
   }
 
-  if (!provider.requiresLogin) {
-    Text("No account needed.")
-    return
-  }
+  if (!provider.requiresLogin) return
   val signedIn = account
   if (signedIn != null) {
     Text("Signed in as $signedIn", style = MaterialTheme.typography.bodyLarge)
@@ -473,7 +426,6 @@ private fun ProviderAccount(provider: CatalogProvider) {
     return
   }
 
-  Text("Sign in to download. Browsing works without an account.", style = MaterialTheme.typography.bodyMedium)
   OutlinedTextField(
     value = email,
     onValueChange = { email = it },
@@ -508,10 +460,6 @@ private fun ProviderAccount(provider: CatalogProvider) {
       }
     }
   }
-  Text(
-    "Your password is only sent to ${provider.displayName} and is not stored on this device.",
-    style = MaterialTheme.typography.bodySmall,
-  )
 }
 
 @Composable
@@ -533,10 +481,6 @@ private fun SupportLinks(provider: CatalogProvider) {
   val context = LocalContext.current
   HorizontalDivider()
   Heading("Support ${provider.displayName}")
-  Text(
-    "AudioFlix gets its titles from ${provider.displayName}. If you enjoy them, consider supporting ${provider.displayName}.",
-    style = MaterialTheme.typography.bodyMedium,
-  )
   provider.supportLinks.forEach { link ->
     OutlinedButton(onClick = { context.startActivity(Intent(Intent.ACTION_VIEW, link.url.toUri())) }) {
       Text(link.label)

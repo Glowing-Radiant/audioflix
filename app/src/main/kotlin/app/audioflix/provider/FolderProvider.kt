@@ -84,7 +84,7 @@ interface FolderProvider : CatalogProvider {
   /** Label of the link box in Browse, e.g. "Google Drive link". */
   val linkLabel: String
 
-  /** What the link box accepts, said to the listener above it. */
+  /** What the link box accepts, for the Help page. */
   val linkHelp: String
 
   /**
@@ -98,10 +98,6 @@ interface FolderProvider : CatalogProvider {
 
   /** What its folders and files are called on screen. */
   val names: EntryNames get() = EntryNames()
-
-  /** Said under the button that streams a whole folder as one title. */
-  val wholeFolderHelp: String
-    get() = "Plays everything in it, subfolders included, as one title. More options adds it to your library or downloads it."
 
   /**
    * True when the box in Browse also searches the provider by name (podcasts, say): words are

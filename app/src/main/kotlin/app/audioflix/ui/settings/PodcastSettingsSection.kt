@@ -54,7 +54,6 @@ internal fun PodcastSettingsSection(provider: PodcastProvider) {
   val checking by container.episodeChecker.running.collectAsStateWithLifecycle()
   var outcome by remember { mutableStateOf<String?>(null) }
 
-  HorizontalDivider()
   Heading("Featured and search")
   val phoneRegion = PodcastSettings.phoneCountry()?.let(PodcastSettings::regionName) ?: "United States"
   DropdownSelector(
@@ -65,11 +64,6 @@ internal fun PodcastSettingsSection(provider: PodcastProvider) {
     onSelect = settings::setRegion,
     modifier = Modifier.fillMaxWidth(),
   )
-  Text(
-    "Featured lists Apple Podcasts' top podcasts in this region, and search looks in its Apple Podcasts " +
-      "store first, so local podcasts and languages come up.",
-    style = MaterialTheme.typography.bodySmall,
-  )
   DropdownSelector(
     label = "Popular in a language",
     options = listOf<String?>(null) + PodcastSettings.LANGUAGES.sortedBy(PodcastSettings::languageName),
@@ -78,22 +72,12 @@ internal fun PodcastSettingsSection(provider: PodcastProvider) {
     onSelect = settings::setLanguage,
     modifier = Modifier.fillMaxWidth(),
   )
-  Text(
-    "Adds a section of podcasts popular in this language, from the fyyd podcast directory. fyyd knows " +
-      "English and German podcasts best; for other languages, choosing a region where the language is " +
-      "spoken finds more.",
-    style = MaterialTheme.typography.bodySmall,
-  )
   Heading("Categories in Featured")
   Column {
     PodcastSettings.CATEGORIES.forEach { category ->
       CheckboxRow(category.name, checked = category.id in categories) { settings.setCategory(category.id, it) }
     }
   }
-  Text(
-    "Each category you tick adds its top podcasts in your region to Featured. Fewer categories load faster.",
-    style = MaterialTheme.typography.bodySmall,
-  )
 
   HorizontalDivider()
   Heading("New episodes")
@@ -104,11 +88,6 @@ internal fun PodcastSettingsSection(provider: PodcastProvider) {
     optionLabel = { it.label },
     onSelect = settings::setEpisodeCheck,
     modifier = Modifier.fillMaxWidth(),
-  )
-  Text(
-    "Whole podcasts in your library are checked. A streamed one gets its new episodes straight away. " +
-      "Every day, in the background, sends a notification when it finds new episodes.",
-    style = MaterialTheme.typography.bodySmall,
   )
   SwitchRow(
     title = "Download new episodes of downloaded podcasts",

@@ -74,12 +74,10 @@ class PodcastProvider(
   override val linkLabel = "Search podcasts or paste a feed address"
   override val linkHelp =
     "Search for a podcast by name, or paste the address of its feed or its Apple Podcasts page. " +
-      "Open a podcast to stream or download its episodes, one at a time or all together. Nothing to sign in to."
+      "Open a podcast to stream or download its episodes, one at a time or all together."
 
   override val names = EntryNames(folder = "podcast", file = "episode", filesHeading = "Episodes")
   override val savedHeading = "Your podcasts"
-  override val wholeFolderHelp =
-    "Plays every episode as one title, oldest first. More options adds the podcast to your library or downloads every episode."
 
   override val searchable = true
 

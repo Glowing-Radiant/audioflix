@@ -493,15 +493,6 @@ private fun Header(
     when (item.status) {
       DownloadStatus.COMPLETED -> {}
       DownloadStatus.ONLINE -> {
-        val local = viewModel.isLocal(item.providerId)
-        Text(
-          if (local) {
-            "Plays from its folder on this phone. Copy it into AudioFlix to keep it even if the folder is moved or deleted."
-          } else {
-            "Plays from ${viewModel.providerName(item.providerId)} over the internet. Download it to listen offline."
-          },
-          style = MaterialTheme.typography.bodyMedium,
-        )
         // Said as it changes, since the button pressed (or the page opening) starts it.
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
           when (reload) {
@@ -523,7 +514,6 @@ private fun Header(
           Button(onClick = viewModel::reloadFiles) { Text("Try again") }
         }
         if (!item.inLibrary) {
-          Text("Not in your library. Add it to find it there later.", style = MaterialTheme.typography.bodyMedium)
           Button(onClick = { viewModel.addToLibrary(onMessage) }) { Text("Add to library") }
         }
         if (entry.tracks.isNotEmpty()) {
@@ -574,10 +564,6 @@ private fun PreviewControls(viewModel: ItemDetailViewModel, onOpenPlayer: () -> 
     }
   }
   if (!hasPreview && state == PreviewState.Idle) {
-    Text(
-      "A trailer of about a minute, cut from the title's most dramatic moments, with effects.",
-      style = MaterialTheme.typography.bodySmall,
-    )
   }
   // Said as it changes: each step of making the preview, or why it couldn't be made.
   Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {

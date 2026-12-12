@@ -218,10 +218,6 @@ fun BrowseScreen(
             state = summary?.takeIf { it.itemKey == item.key }?.state ?: SummaryState.NotLoaded,
             onFetch = { viewModel.fetchSummary(item) },
           )
-          Text(
-            "Downloads go to your library, where you can listen offline and pick up where you left off.",
-            style = MaterialTheme.typography.bodySmall,
-          )
           quota?.let {
             Text(
               if (limitReached) limitReachedText(viewModel.provider.displayName, it) else remainingText(viewModel.provider.displayName, it),
