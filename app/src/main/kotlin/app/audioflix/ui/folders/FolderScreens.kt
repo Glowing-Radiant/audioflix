@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -20,6 +22,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -71,6 +74,7 @@ import app.audioflix.provider.local.LocalFolderProvider
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import app.audioflix.ui.browse.ErrorMessage
+import app.audioflix.ui.browse.FeaturedState
 import app.audioflix.ui.browse.Loading
 import app.audioflix.ui.library.libraryStatusLabel
 import app.audioflix.ui.spokenDuration
@@ -131,6 +135,8 @@ fun FolderHomeContent(
   error: String?,
   searchedFor: String?,
   results: List<RemoteEntry>,
+  featured: FeaturedState?,
+  onRetryFeatured: () -> Unit,
   onLinkChange: (String) -> Unit,
   onOpenLink: () -> Unit,
   onOpenFolder: (SavedFolder) -> Unit,
@@ -185,15 +191,7 @@ fun FolderHomeContent(
     }
     if (results.isNotEmpty()) {
       item(key = "results-heading") { SectionHeading("Results (${results.size})") }
-      items(results, key = { "r:${it.id}" }) { entry ->
-        ListItem(
-          modifier = Modifier.clickable(onClickLabel = "Open ${provider.names.folder}") { onOpenFolderId(entry.id) },
-          leadingContent = { Icon(Icons.Filled.Folder, contentDescription = null) },
-          headlineContent = { Text(entry.label) },
-          supportingContent = entry.detail?.let { { Text(it) } },
-        )
-        HorizontalDivider()
-      }
+      items(results, key = { "r:${it.id}" }) { entry -> FoundFolderRow(provider, entry) { onOpenFolderId(entry.id) } }
     }
     if (saved.isNotEmpty()) {
       item(key = "saved-heading") { SectionHeading(provider.savedHeading) }
@@ -218,7 +216,53 @@ fun FolderHomeContent(
         HorizontalDivider()
       }
     }
+    if (featured != null) featuredItems(provider, featured, onRetryFeatured, onOpenFolderId)
   }
+}
+
+/** The provider's suggested folders, a heading for each section, as they load or fail. */
+private fun LazyListScope.featuredItems(
+  provider: FolderProvider,
+  featured: FeaturedState,
+  onRetry: () -> Unit,
+  onOpenFolderId: (String) -> Unit,
+) {
+  if (featured.sections.isEmpty()) {
+    when {
+      featured.loading -> item(key = "featured-loading") {
+        Row(
+          Modifier.fillMaxWidth().padding(16.dp),
+          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+          Text("Loading featured ${provider.names.folder}s…")
+        }
+      }
+      featured.error != null -> item(key = "featured-error") {
+        ErrorMessage("Couldn't load featured ${provider.names.folder}s. ${featured.error}", onRetry)
+      }
+    }
+    return
+  }
+  featured.sections.forEach { section ->
+    item(key = "fh:${section.title}") { SectionHeading(section.title) }
+    items(section.entries.distinctBy { it.id }, key = { "f:${section.title}:${it.id}" }) { entry ->
+      FoundFolderRow(provider, entry) { onOpenFolderId(entry.id) }
+    }
+  }
+}
+
+/** A folder a search or a featured list found: its name and what's said of it, opening it when activated. */
+@Composable
+private fun FoundFolderRow(provider: FolderProvider, entry: RemoteEntry, onOpen: () -> Unit) {
+  ListItem(
+    modifier = Modifier.clickable(onClickLabel = "Open ${provider.names.folder}", onClick = onOpen),
+    leadingContent = { Icon(Icons.Filled.Folder, contentDescription = null) },
+    headlineContent = { Text(entry.label) },
+    supportingContent = entry.detail?.let { { Text(it) } },
+  )
+  HorizontalDivider()
 }
 
 /** "Found 50 podcasts for "history"", said after a search. */

@@ -1,5 +1,6 @@
 package app.audioflix.provider.podcast
 
+import app.audioflix.data.FolderRefresh
 import java.time.Instant
 import java.time.ZoneId
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -80,6 +81,37 @@ class PodcastDirectoryTest {
     assertEquals("Festive fun.\nSecond line.", episode.description)
     assertEquals("mp3", episode.extension)
     assertNull(PodcastDirectory.parseAppleEpisodes("""{"resultCount":0,"results":[]}"""))
+  }
+
+  // Trimmed from itunes.apple.com/in/rss/toppodcasts/limit=5/genre=1301/json.
+  private val appleChart = """
+    {"feed":{"author":{"name":{"label":"iTunes Store"}},"entry":[
+     {"im:name":{"label":"The Stories of Mahabharata"},
+      "summary":{"label":"A serialized story-telling of the ancient epic of India &amp; more."},
+      "id":{"label":"https://podcasts.apple.com/in/podcast/id888135469?uo=2","attributes":{"im:id":"888135469"}},
+      "im:artist":{"label":"Sudipta Bhawmik"}},
+     {"im:name":{"label":"No id"}}
+    ]}}
+  """.trimIndent()
+
+  @Test
+  fun appleChart() {
+    val entries = PodcastDirectory.parseAppleChart(appleChart)
+    assertEquals(1, entries.size)
+    assertEquals(888135469L, entries[0].appleId)
+    assertEquals("The Stories of Mahabharata", entries[0].title)
+    assertEquals("A serialized story-telling of the ancient epic of India & more.", entries[0].summary)
+    // A chart with a single podcast has an object, not a list.
+    val single = """{"feed":{"entry":{"im:name":{"label":"Only"},"id":{"attributes":{"im:id":"5"}}}}}"""
+    assertEquals(listOf(5L), PodcastDirectory.parseAppleChart(single).map { it.appleId })
+    assertEquals(emptyList<PodcastDirectory.ChartEntry>(), PodcastDirectory.parseAppleChart("""{"feed":{}}"""))
+  }
+
+  @Test
+  fun foundText() {
+    assertEquals("No new episodes", EpisodeChecker.foundText(FolderRefresh(0, emptyList(), 3, 0)))
+    assertEquals("1 new episode in Show", EpisodeChecker.foundText(FolderRefresh(1, listOf("Show"), 3, 0)))
+    assertEquals("4 new episodes in 2 podcasts", EpisodeChecker.foundText(FolderRefresh(4, listOf("A", "B"), 3, 0)))
   }
 
   @Test

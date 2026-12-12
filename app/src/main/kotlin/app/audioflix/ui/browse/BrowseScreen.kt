@@ -126,6 +126,9 @@ fun BrowseScreen(
         is BrowseSource.Folders -> {
           val saved by current.provider.savedFolders.collectAsStateWithLifecycle()
           val link by viewModel.linkState(current.provider).collectAsStateWithLifecycle()
+          val featured = viewModel.featured(current.provider)?.collectAsStateWithLifecycle()?.value
+          // Each time the page shows, so changed choices in Settings come through.
+          LaunchedEffect(current.provider) { viewModel.loadFeatured(current.provider) }
           FolderHomeContent(
             provider = current.provider,
             saved = saved,
@@ -134,6 +137,8 @@ fun BrowseScreen(
             error = link.error,
             searchedFor = link.searchedFor,
             results = link.results,
+            featured = featured,
+            onRetryFeatured = { viewModel.loadFeatured(current.provider) },
             onLinkChange = { viewModel.setLinkText(current.provider, it) },
             onOpenLink = { viewModel.openLink(current.provider) },
             onOpenFolder = { onOpenFolder(current.provider.id, it.id) },

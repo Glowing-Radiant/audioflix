@@ -10,6 +10,7 @@ import app.audioflix.provider.CatalogItem
 import app.audioflix.provider.CatalogProvider
 import app.audioflix.provider.CatalogSection
 import app.audioflix.provider.FolderProvider
+import app.audioflix.provider.FolderSection
 import app.audioflix.provider.LinkTarget
 import app.audioflix.provider.MediaKind
 import app.audioflix.provider.RemoteEntry
@@ -58,6 +59,13 @@ data class LinkState(
   val error: String? = null,
   val searchedFor: String? = null,
   val results: List<RemoteEntry> = emptyList(),
+)
+
+/** A folder provider's suggested folders on its page in Browse, such as top podcasts. */
+data class FeaturedState(
+  val sections: List<FolderSection> = emptyList(),
+  val loading: Boolean = false,
+  val error: String? = null,
 )
 
 /** A single file opened from a link, waiting for the user to say stream or download. */
@@ -136,6 +144,31 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
   private val adders = folderProviders.associate { it.id to FolderAdder(container, it) }
 
   fun linkState(provider: FolderProvider): StateFlow<LinkState> = linkStates.getValue(provider.id).asStateFlow()
+
+  private val featuredStates = folderProviders.filter { it.hasFeatured }.associate { it.id to MutableStateFlow(FeaturedState()) }
+
+  /** What [provider] suggests on its page, or null when it suggests nothing. */
+  fun featured(provider: FolderProvider): StateFlow<FeaturedState>? = featuredStates[provider.id]?.asStateFlow()
+
+  /**
+   * Loads what [provider] suggests. The provider keeps it for a while, so this is cheap when
+   * nothing changed; sections already shown stay up while new ones load.
+   */
+  fun loadFeatured(provider: FolderProvider) {
+    val state = featuredStates[provider.id] ?: return
+    if (state.value.loading) return
+    state.update { it.copy(loading = true, error = null) }
+    viewModelScope.launch {
+      try {
+        val sections = provider.featured()
+        state.value = FeaturedState(sections)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        state.update { it.copy(loading = false, error = errorMessage(e)) }
+      }
+    }
+  }
 
   private val _pendingAdd = MutableStateFlow<PendingAdd?>(null)
   val pendingAdd: StateFlow<PendingAdd?> = _pendingAdd.asStateFlow()

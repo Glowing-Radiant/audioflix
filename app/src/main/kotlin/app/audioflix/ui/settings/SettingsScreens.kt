@@ -62,6 +62,7 @@ import app.audioflix.data.SkipIntervals
 import app.audioflix.data.SleepTimerSettings
 import app.audioflix.data.SoundOutput
 import app.audioflix.data.UpdateConnections
+import app.audioflix.provider.podcast.PodcastProvider
 import app.audioflix.provider.CatalogProvider
 import app.audioflix.provider.FolderProvider
 import app.audioflix.provider.LoginResult
@@ -400,6 +401,8 @@ private fun ProviderSettings(provider: CatalogProvider) {
   Heading("Account")
   ProviderAccount(provider)
 
+  if (provider is PodcastProvider) PodcastSettingsSection(provider)
+
   if (provider.supportsFastDownloads) {
     val fast by settings.fastDownloads(provider.id, provider.fastDownloadsDefault).collectAsStateWithLifecycle()
     HorizontalDivider()
@@ -420,11 +423,12 @@ private fun ProviderSettings(provider: CatalogProvider) {
     val saved by provider.savedFolders.collectAsStateWithLifecycle()
     HorizontalDivider()
     Heading(provider.savedHeading)
+    val noun = provider.names.folder
     Text(
       when (saved.size) {
         0 -> "None yet. Open one from Browse."
-        1 -> "1 folder, listed in Browse."
-        else -> "${saved.size} folders, listed in Browse."
+        1 -> "1 $noun, listed in Browse."
+        else -> "${saved.size} ${noun}s, listed in Browse."
       },
       style = MaterialTheme.typography.bodyMedium,
     )

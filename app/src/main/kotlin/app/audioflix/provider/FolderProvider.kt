@@ -46,6 +46,9 @@ data class RemoteFolder(
   val description: String? = null,
 )
 
+/** A titled group of folders a provider suggests on its page in Browse, such as a chart of podcasts. */
+data class FolderSection(val title: String, val entries: List<RemoteEntry>)
+
 /**
  * What a provider's folders and files are called on screen, in the singular: "podcast" and
  * "episode" for podcasts. [filesHeading] heads the list of files on a folder's screen.
@@ -111,6 +114,15 @@ interface FolderProvider : CatalogProvider {
 
   /** Whether [text] typed in the box is a link to open rather than words to search for. */
   fun isLink(text: String): Boolean = true
+
+  /** True when the provider suggests folders of its own on its page in Browse, from [featured]. */
+  val hasFeatured: Boolean get() = false
+
+  /**
+   * Sections of folders to suggest, such as top podcasts. Throws when none can be had; a section
+   * that fails on its own is left out.
+   */
+  suspend fun featured(): List<FolderSection> = emptyList()
 
   /** The folder a library title of this provider is, or null when it's a single file. */
   fun folderIdOf(remoteId: String): String?

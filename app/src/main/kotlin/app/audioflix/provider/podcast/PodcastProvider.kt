@@ -10,6 +10,7 @@ import app.audioflix.provider.CatalogItem
 import app.audioflix.provider.DownloadStream
 import app.audioflix.provider.EntryNames
 import app.audioflix.provider.FolderProvider
+import app.audioflix.provider.FolderSection
 import app.audioflix.provider.FolderUnavailableException
 import app.audioflix.provider.InvalidLinkException
 import app.audioflix.provider.LinkTarget
@@ -28,6 +29,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withContext
@@ -61,6 +67,9 @@ class PodcastProvider(
   override val supportedKinds = emptyList<MediaKind>()
   override val requiresLogin = false
   override val account: StateFlow<String?> = MutableStateFlow(null)
+
+  /** The listener's podcast choices: region, Featured, and checking for new episodes. */
+  val settings = PodcastSettings(prefs)
 
   override val linkLabel = "Search podcasts or paste a feed address"
   override val linkHelp =
@@ -121,15 +130,131 @@ class PodcastProvider(
       runCatching { searchFyyd(q) }.getOrNull()?.takeIf { it.isNotEmpty() } ?: throw e
     }
     rememberAppleIds(found)
-    found.distinctBy { it.feedUrl.toString() }.map { podcast ->
-      RemoteEntry(
-        id = PodcastRef.podcastId(podcast.feedUrl),
-        name = podcast.title,
-        type = RemoteEntry.Type.FOLDER,
-        description = podcast.description,
-        detail = listOfNotNull(podcast.author, podcast.episodeCount?.let(::episodeCount)).joinToString(", ").ifEmpty { null },
-      )
+    found.distinctBy { it.feedUrl.toString() }.map { entryOf(it) }
+  }
+
+  /** A podcast as a folder entry: its title, with who makes it and how many episodes it has. */
+  private fun entryOf(podcast: FoundPodcast, description: String? = podcast.description) = RemoteEntry(
+    id = PodcastRef.podcastId(podcast.feedUrl),
+    name = podcast.title,
+    type = RemoteEntry.Type.FOLDER,
+    description = description,
+    detail = listOfNotNull(podcast.author, podcast.episodeCount?.let(::episodeCount)).joinToString(", ").ifEmpty { null },
+  )
+
+  override val hasFeatured = true
+
+  // The last Featured page, and the choices it was made for.
+  private var featuredCache: Triple<String, Long, List<FolderSection>>? = null
+
+  /**
+   * Apple's top podcasts in the chosen region, overall and in each chosen category, then fyyd's
+   * popular podcasts in the chosen language. Kept for a few hours, or until the choices change.
+   */
+  override suspend fun featured(): List<FolderSection> = withContext(Dispatchers.IO) {
+    val country = settings.storeCountry()
+    val categories = PodcastSettings.CATEGORIES.filter { it.id in settings.categories.value }
+    val language = settings.language.value
+    val key = listOf(country, categories.joinToString(",") { it.id.toString() }, language).joinToString("|")
+    synchronized(this@PodcastProvider) { featuredCache }
+      ?.takeIf { it.first == key && System.currentTimeMillis() - it.second < FEATURED_CACHE_MS }
+      ?.let { return@withContext it.third }
+
+    var failure: Exception? = null
+    val sections = coroutineScope {
+      val permits = Semaphore(CHART_READS)
+      val charts = (listOf<PodcastCategory?>(null) + categories).map { category ->
+        async {
+          permits.withPermit {
+            try {
+              category to appleChart(country, category?.id)
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: Exception) {
+              failure = failure ?: e
+              category to emptyList<PodcastDirectory.ChartEntry>()
+            }
+          }
+        }
+      }
+      val popular = language?.let { lang ->
+        async {
+          try {
+            fyydPopular(lang)
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: Exception) {
+            failure = failure ?: e
+            emptyList()
+          }
+        }
+      }
+      val read = charts.awaitAll()
+      val found = try {
+        appleLookup(read.flatMap { (_, entries) -> entries.map { it.appleId } }.distinct(), country)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        failure = failure ?: e
+        emptyMap()
+      }
+      rememberAppleIds(found.values.toList())
+      val region = PodcastSettings.regionName(country)
+      val chartSections = read.mapNotNull { (category, entries) ->
+        val podcasts = entries.mapNotNull { e -> found[e.appleId]?.let { entryOf(it, e.summary) } }
+        if (podcasts.isEmpty()) null
+        else FolderSection(if (category == null) "Top podcasts in $region" else "Top in ${category.name}", podcasts)
+      }
+      val popularSection = popular?.await()?.takeIf { it.isNotEmpty() }?.let {
+        FolderSection("Popular in ${PodcastSettings.languageName(language.orEmpty())}", it.map { p -> entryOf(p) })
+      }
+      chartSections + listOfNotNull(popularSection)
     }
+    if (sections.isEmpty()) failure?.let { throw it }
+    synchronized(this@PodcastProvider) { featuredCache = Triple(key, System.currentTimeMillis(), sections) }
+    sections
+  }
+
+  private suspend fun appleChart(country: String, genre: Int?): List<PodcastDirectory.ChartEntry> {
+    val path = "https://itunes.apple.com/$country/rss/toppodcasts/limit=$CHART_SIZE" + (genre?.let { "/genre=$it" } ?: "") + "/json"
+    val body = apiClient.newCall(Request.Builder().url(path).build()).await().use { response ->
+      if (!response.isSuccessful) throw IOException("Apple's podcast charts returned HTTP ${response.code}")
+      response.body?.string().orEmpty()
+    }
+    return PodcastDirectory.parseAppleChart(body)
+  }
+
+  /** Feed addresses and details of Apple's podcasts [ids], by id, a few lookups at most. */
+  private suspend fun appleLookup(ids: List<Long>, country: String): Map<Long, FoundPodcast> {
+    val found = HashMap<Long, FoundPodcast>()
+    for (chunk in ids.chunked(LOOKUP_SIZE)) {
+      val url = "https://itunes.apple.com/lookup".toHttpUrl().newBuilder()
+        .addQueryParameter("id", chunk.joinToString(","))
+        .addQueryParameter("entity", "podcast")
+        .addQueryParameter("country", country)
+        .build()
+      val body = apiClient.newCall(Request.Builder().url(url).build()).await().use { response ->
+        if (response.code == 403 || response.code == 429) {
+          throw IOException("Apple's podcast directory is busy. Wait a minute and try again.")
+        }
+        if (!response.isSuccessful) throw IOException("Apple's podcast directory returned HTTP ${response.code}")
+        response.body?.string().orEmpty()
+      }
+      PodcastDirectory.parseAppleSearch(body).forEach { p -> p.appleId?.let { found[it] = p } }
+    }
+    return found
+  }
+
+  private suspend fun fyydPopular(language: String): List<FoundPodcast> {
+    val url = "https://api.fyyd.de/0.2/feature/podcast/hot".toHttpUrl().newBuilder()
+      .addQueryParameter("language", language)
+      .addQueryParameter("count", CHART_SIZE.toString())
+      .build()
+    val body = apiClient.newCall(Request.Builder().url(url).build()).await().use { response ->
+      if (!response.isSuccessful) throw IOException("fyyd returned HTTP ${response.code}")
+      response.body?.string().orEmpty()
+    }
+    return PodcastDirectory.parseFyydSearch(body)
   }
 
   private suspend fun searchApple(query: String): List<FoundPodcast> {
@@ -137,7 +262,7 @@ class PodcastProvider(
       .addQueryParameter("media", "podcast")
       .addQueryParameter("entity", "podcast")
       .addQueryParameter("limit", SEARCH_LIMIT.toString())
-      .addQueryParameter("country", storeCountry())
+      .addQueryParameter("country", settings.storeCountry())
       .addQueryParameter("term", query)
       .build()
     val body = apiClient.newCall(Request.Builder().url(url).build()).await().use { response ->
@@ -162,10 +287,6 @@ class PodcastProvider(
     }
     return PodcastDirectory.parseFyydSearch(body)
   }
-
-  /** The country of the phone's region, so Apple lists the podcasts of its store there. */
-  private fun storeCountry(): String =
-    Locale.getDefault().country.takeIf { it.length == 2 && it.all(Char::isLetter) }?.lowercase() ?: "us"
 
   private fun rememberAppleIds(found: List<FoundPodcast>) {
     val added = found.mapNotNull { p -> p.appleId?.let { PodcastRef.podcastId(p.feedUrl) to it } }
@@ -400,6 +521,12 @@ class PodcastProvider(
     private const val MAX_APPLE_IDS = 500
     private const val FEED_CACHE_SIZE = 6
     private const val FEED_CACHE_MS = 10L * 60 * 1000
+    private const val FEATURED_CACHE_MS = 3L * 60 * 60 * 1000
+    private const val CHART_SIZE = 20
+
+    /** Charts read at once, and ids per lookup, to stay well inside Apple's rate limit. */
+    private const val CHART_READS = 3
+    private const val LOOKUP_SIZE = 150
     private const val MAX_FEED_BYTES = 16L * 1024 * 1024
 
     private val dateForName = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)

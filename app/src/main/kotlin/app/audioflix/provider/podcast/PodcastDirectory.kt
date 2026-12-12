@@ -46,7 +46,32 @@ object PodcastDirectory {
       )
     }
 
-  /** Podcasts from fyyd's search. */
+  /** One podcast of an Apple chart: Apple's id for it, with what the chart says of it. */
+  data class ChartEntry(val appleId: Long, val title: String, val summary: String?)
+
+  /**
+   * An Apple chart (itunes.apple.com/{country}/rss/toppodcasts/…/json), best first. It has no feed
+   * addresses: those come from a lookup of the ids, which [parseAppleSearch] reads.
+   */
+  fun parseAppleChart(body: String): List<ChartEntry> {
+    val feed = json.parseToJsonElement(body).jsonObject["feed"] as? JsonObject ?: return emptyList()
+    // A chart of one podcast has an object here rather than a list.
+    val entries = when (val entry = feed["entry"]) {
+      is JsonArray -> entry.mapNotNull { it as? JsonObject }
+      is JsonObject -> listOf(entry)
+      else -> emptyList()
+    }
+    return entries.mapNotNull { e ->
+      val id = ((e["id"] as? JsonObject)?.get("attributes") as? JsonObject)?.long("im:id") ?: return@mapNotNull null
+      ChartEntry(
+        appleId = id,
+        title = (e["im:name"] as? JsonObject)?.string("label") ?: return@mapNotNull null,
+        summary = FeedParser.htmlToText((e["summary"] as? JsonObject)?.string("label")),
+      )
+    }
+  }
+
+  /** Podcasts from fyyd's search, and from its lists of popular podcasts, which have the same shape. */
   fun parseFyydSearch(body: String): List<FoundPodcast> {
     val data = json.parseToJsonElement(body).jsonObject["data"] as? JsonArray ?: return emptyList()
     return data.mapNotNull { element ->
