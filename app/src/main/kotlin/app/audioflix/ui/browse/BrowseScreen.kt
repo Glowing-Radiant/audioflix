@@ -132,6 +132,8 @@ fun BrowseScreen(
             linkText = link.text,
             busy = link.busy,
             error = link.error,
+            searchedFor = link.searchedFor,
+            results = link.results,
             onLinkChange = { viewModel.setLinkText(current.provider, it) },
             onOpenLink = { viewModel.openLink(current.provider) },
             onOpenFolder = { onOpenFolder(current.provider.id, it.id) },

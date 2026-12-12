@@ -62,6 +62,7 @@ import app.audioflix.container
 import app.audioflix.data.LibraryItemWithTracks
 import app.audioflix.download.MediaInstaller
 import app.audioflix.provider.CatalogItem
+import app.audioflix.provider.EntryNames
 import app.audioflix.provider.FolderProvider
 import app.audioflix.provider.RemoteEntry
 import app.audioflix.provider.RemoteFolder
@@ -72,6 +73,11 @@ import androidx.activity.result.contract.ActivityResultContracts
 import app.audioflix.ui.browse.ErrorMessage
 import app.audioflix.ui.browse.Loading
 import app.audioflix.ui.library.libraryStatusLabel
+import app.audioflix.ui.spokenDuration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -81,19 +87,41 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-/** A title the user is about to add: whether it can be streamed decides which buttons show. */
-data class AddChoice(val item: CatalogItem, val canStream: Boolean, val isFolder: Boolean)
+/**
+ * A title the user is about to add: whether it can be streamed decides which buttons show. [detail]
+ * is a short line about it, such as when an episode came out and how long it is.
+ */
+data class AddChoice(val item: CatalogItem, val canStream: Boolean, val isFolder: Boolean, val detail: String? = null)
 
 fun folderChoice(provider: FolderProvider, id: String, title: String) =
   AddChoice(provider.folderItem(id, title), canStream = true, isFolder = true)
 
-fun fileChoice(provider: FolderProvider, id: String, name: String, description: String? = null) = AddChoice(
+fun fileChoice(
+  provider: FolderProvider,
+  id: String,
+  name: String,
+  description: String? = null,
+  detail: String? = null,
+) = AddChoice(
   provider.fileItem(id, name, description),
   canStream = !MediaInstaller.isArchiveName(name),
   isFolder = false,
+  detail = detail,
 )
 
-/** A folder provider's page in Browse: open a link, or one of the folders opened before. */
+/** "10 Dec 2026, 36 minutes": when a file came out and how long it is, as far as its source says. */
+fun entryDetail(entry: RemoteEntry): String? = listOfNotNull(
+  entry.publishedAt?.let {
+    DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM).format(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()))
+  },
+  entry.durationMs.takeIf { it > 0 }?.let(::spokenDuration),
+  entry.detail,
+).joinToString(", ").ifEmpty { null }
+
+/**
+ * A folder provider's page in Browse: open a link, or one of the folders opened before. Providers
+ * that search list what the last search for [searchedFor] found, as [results].
+ */
 @Composable
 fun FolderHomeContent(
   provider: FolderProvider,
@@ -101,6 +129,8 @@ fun FolderHomeContent(
   linkText: String,
   busy: Boolean,
   error: String?,
+  searchedFor: String?,
+  results: List<RemoteEntry>,
   onLinkChange: (String) -> Unit,
   onOpenLink: () -> Unit,
   onOpenFolder: (SavedFolder) -> Unit,
@@ -117,6 +147,7 @@ fun FolderHomeContent(
     if (provider is LocalFolderProvider) {
       item(key = "pick") { FolderPicker(provider, onOpenFolderId) }
     } else item(key = "link") {
+      val searching = provider.searchable && linkText.isNotBlank() && !provider.isLink(linkText)
       Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(provider.linkHelp, style = MaterialTheme.typography.bodyMedium)
         OutlinedTextField(
@@ -125,28 +156,54 @@ fun FolderHomeContent(
           modifier = Modifier.fillMaxWidth(),
           label = { Text(provider.linkLabel) },
           singleLine = true,
-          keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
-          keyboardActions = KeyboardActions(onGo = { submit() }),
+          keyboardOptions = if (provider.searchable) {
+            KeyboardOptions(imeAction = ImeAction.Search)
+          } else {
+            KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go)
+          },
+          keyboardActions = KeyboardActions(onGo = { submit() }, onSearch = { submit() }),
         )
         Button(onClick = ::submit, enabled = linkText.isNotBlank() && !busy) {
-          Text(if (busy) "Opening…" else "Open link")
+          Text(
+            when {
+              busy && searching -> "Searching…"
+              busy -> "Opening…"
+              searching -> "Search"
+              else -> "Open link"
+            },
+          )
         }
-        // Announced when opening fails, since focus stays on the button.
+        // Announced when opening or searching fails or finds something, since focus stays on the button.
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
           error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+          if (error == null && !busy && searchedFor != null) {
+            Text(searchSummary(provider, searchedFor, results.size), style = MaterialTheme.typography.bodyMedium)
+          }
         }
       }
       HorizontalDivider()
+    }
+    if (results.isNotEmpty()) {
+      item(key = "results-heading") { SectionHeading("Results (${results.size})") }
+      items(results, key = { "r:${it.id}" }) { entry ->
+        ListItem(
+          modifier = Modifier.clickable(onClickLabel = "Open ${provider.names.folder}") { onOpenFolderId(entry.id) },
+          leadingContent = { Icon(Icons.Filled.Folder, contentDescription = null) },
+          headlineContent = { Text(entry.label) },
+          supportingContent = entry.detail?.let { { Text(it) } },
+        )
+        HorizontalDivider()
+      }
     }
     if (saved.isNotEmpty()) {
       item(key = "saved-heading") { SectionHeading(provider.savedHeading) }
       items(saved, key = { it.id }) { folder ->
         ListItem(
           modifier = Modifier
-            .clickable(onClickLabel = "Open folder") { onOpenFolder(folder) }
+            .clickable(onClickLabel = "Open ${provider.names.folder}") { onOpenFolder(folder) }
             .semantics {
               customActions = listOf(
-                CustomAccessibilityAction("Remove from your folders") {
+                CustomAccessibilityAction("Remove from ${provider.savedHeading.replaceFirstChar(Char::lowercase)}") {
                   onRemoveFolder(folder)
                   true
                 },
@@ -162,6 +219,13 @@ fun FolderHomeContent(
       }
     }
   }
+}
+
+/** "Found 50 podcasts for "history"", said after a search. */
+private fun searchSummary(provider: FolderProvider, query: String, count: Int): String = when (count) {
+  0 -> "No ${provider.names.folder}s found for \"$query\"."
+  1 -> "Found 1 ${provider.names.folder} for \"$query\"."
+  else -> "Found $count ${provider.names.folder}s for \"$query\"."
 }
 
 /** The system folder picker, for folders on the phone. */
@@ -320,28 +384,35 @@ private fun FolderContent(
     it.type == RemoteEntry.Type.FILE && (MediaInstaller.isAudioName(it.name) || MediaInstaller.isArchiveName(it.name))
   }
   val others = folder.entries.size - folders.size - files.size
+  val names = provider.names
   val self = folderChoice(provider, folder.id, folder.title)
   val selfEntry = library[self.item.key]
 
   LazyColumn(Modifier.fillMaxSize()) {
     item(key = "header") {
       Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(folderSummary(folders.size, files, others), style = MaterialTheme.typography.bodyLarge)
+        Text(folderSummary(folders.size, files, others, names), style = MaterialTheme.typography.bodyLarge)
         if (selfEntry != null) {
           Text(libraryStatusLabel(selfEntry), style = MaterialTheme.typography.bodyMedium)
           Button(onClick = { onOpenItem(self.item.key) }) { Text("Open in library") }
         } else if (folders.isNotEmpty() || files.isNotEmpty()) {
           Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Button(onClick = { onStream(self) }) { Text("$streamVerb this folder") }
+            Button(onClick = { onStream(self) }) { Text("$streamVerb this ${names.folder}") }
             OutlinedButton(onClick = { onAdd(self) }) { Text("More options") }
           }
-          Text(
-            "Plays everything in it, subfolders included, as one title. More options adds it to your library or downloads it.",
-            style = MaterialTheme.typography.bodySmall,
-          )
+          Text(provider.wholeFolderHelp, style = MaterialTheme.typography.bodySmall)
         }
       }
       HorizontalDivider()
+    }
+    folder.description?.let { description ->
+      item(key = "description") {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("About this ${names.folder}", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+          Text(description, style = MaterialTheme.typography.bodyMedium)
+        }
+        HorizontalDivider()
+      }
     }
     if (folders.isNotEmpty()) {
       item(key = "folders-heading") { SectionHeading("Folders (${folders.size})") }
@@ -361,14 +432,15 @@ private fun FolderContent(
       }
     }
     if (files.isNotEmpty()) {
-      item(key = "files-heading") { SectionHeading("Files (${files.size})") }
+      item(key = "files-heading") { SectionHeading("${names.filesHeading} (${files.size})") }
       items(files, key = { "f:${it.id}" }) { entry ->
-        val choice = fileChoice(provider, entry.id, entry.name, entry.description)
+        val detail = entryDetail(entry)
+        val choice = fileChoice(provider, entry.id, entry.name, entry.description, detail)
         val inLibrary = library[choice.item.key]
         EntryRow(
           entry = entry,
           inLibrary = inLibrary,
-          typeLabel = if (choice.canStream) "Audio" else "Zip file, download only",
+          typeLabel = if (!choice.canStream) "Zip file, download only" else detail ?: "Audio",
           onClickLabel = if (inLibrary != null) "Open in library" else "Stream or add to library",
           onClick = { if (inLibrary != null) onOpenItem(choice.item.key) else onAdd(choice) },
           extraActions = if (choice.canStream) listOf(streamVerb to { onStream(choice) }) else emptyList(),
@@ -377,25 +449,26 @@ private fun FolderContent(
     }
     if (folders.isEmpty() && files.isEmpty()) {
       item(key = "empty") {
-        Text("There's no audio in this folder.", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
+        Text("There's no audio in this ${names.folder}.", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyLarge)
       }
     }
   }
 }
 
-private fun folderSummary(folders: Int, files: List<RemoteEntry>, others: Int): String {
+private fun folderSummary(folders: Int, files: List<RemoteEntry>, others: Int, names: EntryNames): String {
   val zips = files.count { MediaInstaller.isArchiveName(it.name) }
   val audio = files.size - zips
   val parts = listOfNotNull(
-    plural(folders, "folder").takeIf { folders > 0 },
-    plural(audio, "audio file").takeIf { audio > 0 },
+    plural(folders, names.folder).takeIf { folders > 0 },
+    plural(audio, names.file).takeIf { audio > 0 },
     plural(zips, "zip file").takeIf { zips > 0 },
   )
   val main = parts.joinToString(", ").ifEmpty { "Empty" }
+  val other = if (names.file == EntryNames().file) "file" else names.file
   val skipped = when (others) {
     0 -> ""
-    1 -> ". 1 other file isn't audio and is left out"
-    else -> ". $others other files aren't audio and are left out"
+    1 -> ". 1 other $other isn't audio and is left out"
+    else -> ". $others other ${other}s aren't audio and are left out"
   }
   return "$main$skipped."
 }
@@ -463,6 +536,7 @@ fun AddToLibraryDialog(
     title = { Text(choice.item.title) },
     text = {
       Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        choice.detail?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
         choice.item.description?.let {
           Text("Description", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
           Text(it, style = MaterialTheme.typography.bodyMedium)
@@ -488,7 +562,8 @@ fun AddToLibraryDialog(
             "Your listening progress is kept either way. A streamed title can be added to your library or downloaded later from its page.",
             style = MaterialTheme.typography.bodySmall,
           )
-          if (choice.isFolder) {
+          // Only folders of files can hold zips; a podcast's episodes are never zips.
+          if (choice.isFolder && provider.names == EntryNames()) {
             Text("Zip files in the folder can't be streamed; they're only included when downloading.", style = MaterialTheme.typography.bodySmall)
           }
         }

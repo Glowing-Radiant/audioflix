@@ -250,8 +250,9 @@ class LibraryRepository(
         itemKey = itemKey,
         firstIndex = tracks.size,
         relativePath = file.relativePath,
-        // Unknown for other formats until played; the player fills it in then.
-        durationMs = info?.durationMs ?: 0,
+        // What the file itself says, else what the provider says; otherwise unknown until played,
+        // and the player fills it in then.
+        durationMs = info?.durationMs?.takeIf { it > 0 } ?: file.durationMs,
         chapters = info?.chapters.orEmpty(),
         remoteFileId = file.id,
       )

@@ -14,7 +14,9 @@ import kotlinx.serialization.json.Json
 /**
  * One entry of a remote folder listing. [label] is what it's called on screen, when that differs
  * from its file [name] (a page of uploads lists titles, not file names). [description] is what the
- * source says about it, when it says anything.
+ * source says about it, when it says anything. [detail] is a short line about it, such as who
+ * makes a podcast; [durationMs] (0 when unknown) and [publishedAt] are what the source says of a
+ * file's length and date.
  */
 data class RemoteEntry(
   val id: String,
@@ -22,6 +24,9 @@ data class RemoteEntry(
   val type: Type,
   val label: String = name,
   val description: String? = null,
+  val detail: String? = null,
+  val durationMs: Long = 0,
+  val publishedAt: Long? = null,
 ) {
   enum class Type {
     FOLDER,
@@ -33,7 +38,23 @@ data class RemoteEntry(
 }
 
 /** A folder listing: [id] is the provider's id for the folder itself. */
-data class RemoteFolder(val id: String, val title: String, val entries: List<RemoteEntry>)
+data class RemoteFolder(
+  val id: String,
+  val title: String,
+  val entries: List<RemoteEntry>,
+  /** What the source says about the folder as a whole, such as a podcast's description. */
+  val description: String? = null,
+)
+
+/**
+ * What a provider's folders and files are called on screen, in the singular: "podcast" and
+ * "episode" for podcasts. [filesHeading] heads the list of files on a folder's screen.
+ */
+data class EntryNames(
+  val folder: String = "folder",
+  val file: String = "audio file",
+  val filesHeading: String = "Files",
+)
 
 /** A folder the user opened, kept so they can come back to it. */
 @Serializable
@@ -71,6 +92,25 @@ interface FolderProvider : CatalogProvider {
 
   /** What downloading is called for this provider, as a verb: "Download", or "Copy". */
   val copyVerb: String get() = if (isLocal) "Copy" else "Download"
+
+  /** What its folders and files are called on screen. */
+  val names: EntryNames get() = EntryNames()
+
+  /** Said under the button that streams a whole folder as one title. */
+  val wholeFolderHelp: String
+    get() = "Plays everything in it, subfolders included, as one title. More options adds it to your library or downloads it."
+
+  /**
+   * True when the box in Browse also searches the provider by name (podcasts, say): words are
+   * searched with [searchFolders], and what [isLink] says is a link is opened with [resolveLink].
+   */
+  val searchable: Boolean get() = false
+
+  /** Folders whose names match [query], best first. Throws when the search can't be done. */
+  suspend fun searchFolders(query: String): List<RemoteEntry> = emptyList()
+
+  /** Whether [text] typed in the box is a link to open rather than words to search for. */
+  fun isLink(text: String): Boolean = true
 
   /** The folder a library title of this provider is, or null when it's a single file. */
   fun folderIdOf(remoteId: String): String?

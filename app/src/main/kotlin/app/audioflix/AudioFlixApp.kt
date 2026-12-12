@@ -24,6 +24,7 @@ import app.audioflix.shorts.ShortsEngine
 import app.audioflix.provider.audiovault.AudioVaultProvider
 import app.audioflix.provider.gdrive.GoogleDriveProvider
 import app.audioflix.provider.local.LocalFolderProvider
+import app.audioflix.provider.podcast.PodcastProvider
 import app.audioflix.provider.web.WebFolderProvider
 import app.audioflix.net.RangedDownloader
 import app.audioflix.ui.folders.AddNotices
@@ -64,6 +65,7 @@ class AppContainer(context: Context) {
   val providers = ProviderRegistry(
     listOf(
       AudioVaultProvider(httpClient, cookieJar, prefs),
+      PodcastProvider(httpClient, apiClient, prefs),
       GoogleDriveProvider(httpClient, prefs),
       WebFolderProvider(httpClient, prefs),
       LocalFolderProvider(context, prefs),

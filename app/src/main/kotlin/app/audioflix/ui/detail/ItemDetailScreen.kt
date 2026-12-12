@@ -66,6 +66,7 @@ import app.audioflix.download.MediaInstaller
 import app.audioflix.player.PlayerUiState
 import app.audioflix.preview.PreviewException
 import app.audioflix.preview.PreviewMaker
+import app.audioflix.provider.EntryNames
 import app.audioflix.provider.FolderProvider
 import app.audioflix.ui.folders.errorMessage
 import app.audioflix.ui.LocalSnackbar
@@ -190,6 +191,9 @@ class ItemDetailViewModel(private val container: AppContainer, val itemKey: Stri
 
   fun isLocal(providerId: String): Boolean = (container.providers[providerId] as? FolderProvider)?.isLocal == true
 
+  /** What the provider's folders and files are called: "podcast" and "episode" for podcasts. */
+  fun names(providerId: String): EntryNames = (container.providers[providerId] as? FolderProvider)?.names ?: EntryNames()
+
   /** Name of the service the item comes from, e.g. "Google Drive". */
   fun providerName(providerId: String): String = container.providers[providerId].displayName
 
@@ -261,7 +265,10 @@ fun ItemDetailScreen(
                 viewModel.sourceFolder(current.item.providerId, current.item.remoteId) != null
               ) {
                 DropdownMenuItem(
-                  text = { Text("Check the folder for new files") },
+                  text = {
+                    val names = viewModel.names(current.item.providerId)
+                    Text("Check the ${names.folder} for new ${names.file}s")
+                  },
                   onClick = {
                     menuOpen = false
                     viewModel.reloadFiles()
@@ -479,7 +486,7 @@ private fun Header(
 
     if (sourceFolder != null) {
       OutlinedButton(onClick = { onOpenFolder(item.providerId, sourceFolder) }) {
-        Text("Browse the folder in ${viewModel.providerName(item.providerId)}")
+        Text("Browse the ${viewModel.names(item.providerId).folder} in ${viewModel.providerName(item.providerId)}")
       }
     }
 
@@ -500,7 +507,11 @@ private fun Header(
           when (reload) {
             ReloadState.Idle -> {}
             ReloadState.Running -> Text(
-              if (entry.tracks.isEmpty()) "Reading the files in this title…" else "Checking the folder for new files…",
+              if (entry.tracks.isEmpty()) {
+                "Reading the files in this title…"
+              } else {
+                viewModel.names(item.providerId).let { "Checking the ${it.folder} for new ${it.file}s…" }
+              },
             )
             is ReloadState.Done -> Text(
               if (reload.trackCount == 1) "Up to date: 1 track." else "Up to date: ${reload.trackCount} tracks.",
