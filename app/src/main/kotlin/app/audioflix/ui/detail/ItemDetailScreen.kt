@@ -493,6 +493,7 @@ private fun Header(
     when (item.status) {
       DownloadStatus.COMPLETED -> {}
       DownloadStatus.ONLINE -> {
+        val local = viewModel.isLocal(item.providerId)
         // Said as it changes, since the button pressed (or the page opening) starts it.
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
           when (reload) {
