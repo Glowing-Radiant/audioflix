@@ -173,7 +173,8 @@ object FeedParser {
     } else {
       // Line breaks in HTML source mean nothing; tags say where lines and paragraphs end.
       val body = Jsoup.parseBodyFragment(html.replace(Regex("\\s*\\n\\s*"), " ")).body()
-      body.select("br").forEach { it.after(TextNode("\n")) }
+      // Replaced rather than followed by a newline: wholeText() already counts a <br> as one.
+      body.select("br").forEach { it.replaceWith(TextNode("\n")) }
       body.select("p, div, li, h1, h2, h3, h4, h5, h6, blockquote, tr, ul, ol").forEach { it.after(TextNode("\n\n")) }
       body.wholeText()
     }
