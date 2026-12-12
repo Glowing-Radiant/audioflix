@@ -9,6 +9,8 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-12-13
+
 ### Added
 - Podcasts, a new source in Browse. Search for a podcast by name, or paste its feed address or its Apple Podcasts page. A podcast's page has its description and its episodes, newest first, each with the date it came out and how long it is. Stream or download one episode, or the whole podcast as one title, which plays oldest first. Podcasts you open are kept under Your podcasts. Nothing to sign in to.
 - Episodes streamed from a podcast know how long they are before you play them.
@@ -19,9 +21,6 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ### Changed
 - Screens have fewer lines to swipe past. The explanations under buttons and settings, such as "No account needed", have moved to Settings, Help.
-
-### Fixed
-- Settings no longer closes when TalkBack reads a dropdown with many choices, such as Region under Podcasts.
 
 ## [0.13.0] - 2026-12-11
 
