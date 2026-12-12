@@ -9,6 +9,20 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+### Added
+- Podcasts, a new source in Browse. Search for a podcast by name, or paste its feed address or its Apple Podcasts page. A podcast's page has its description and its episodes, newest first, each with the date it came out and how long it is. Stream or download one episode, or the whole podcast as one title, which plays oldest first. Podcasts you open are kept under Your podcasts. Nothing to sign in to.
+- Episodes streamed from a podcast know how long they are before you play them.
+- Featured podcasts on the Podcasts page: the top podcasts in your region, and in the categories you pick. Choose a language to add podcasts popular in it.
+- Settings, Sources, Podcasts lets you choose the region, the language and the categories for Featured. The region also decides where search looks first.
+- Podcasts in your library can be checked for new episodes when AudioFlix opens or every day in the background, with a notification when there are some. New episodes of a podcast you downloaded can download by themselves. Check now does it straight away.
+- Settings has a Help page: the manual for AudioFlix, a heading for each part of the app.
+
+### Changed
+- Screens have fewer lines to swipe past. The explanations under buttons and settings, such as "No account needed", have moved to Settings, Help.
+
+### Fixed
+- Settings no longer closes when TalkBack reads a dropdown with many choices, such as Region under Podcasts.
+
 ## [0.13.0] - 2026-12-11
 
 ### Added

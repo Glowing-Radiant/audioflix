@@ -25,7 +25,9 @@ import androidx.compose.ui.semantics.stateDescription
 /**
  * A single labelled dropdown for picking one of [options]. Used instead of tab rows and chip groups
  * so a screen reader meets one control rather than one stop per option. Every other option is also
- * a custom accessibility action, so TalkBack users can switch without opening the menu.
+ * a custom accessibility action, so TalkBack users can switch without opening the menu, unless
+ * there are more than [MAX_OPTION_ACTIONS] of them: Android allows 32 actions on one control, and
+ * a long list of actions is slower to go through than the menu.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,7 +52,8 @@ fun <T> DropdownSelector(
         .fillMaxWidth()
         .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
         .semantics {
-          customActions = options.filter { it != selected }.map { option ->
+          val others = options.filter { it != selected }
+          if (others.size <= MAX_OPTION_ACTIONS) customActions = others.map { option ->
             CustomAccessibilityAction("$label: ${optionLabel(option)}") {
               onSelect(option)
               true
@@ -75,3 +78,6 @@ fun <T> DropdownSelector(
     }
   }
 }
+
+/** The most options a dropdown also offers as TalkBack actions. */
+private const val MAX_OPTION_ACTIONS = 20

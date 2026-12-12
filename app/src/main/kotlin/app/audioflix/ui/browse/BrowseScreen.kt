@@ -126,12 +126,19 @@ fun BrowseScreen(
         is BrowseSource.Folders -> {
           val saved by current.provider.savedFolders.collectAsStateWithLifecycle()
           val link by viewModel.linkState(current.provider).collectAsStateWithLifecycle()
+          val featured = viewModel.featured(current.provider)?.collectAsStateWithLifecycle()?.value
+          // Each time the page shows, so changed choices in Settings come through.
+          LaunchedEffect(current.provider) { viewModel.loadFeatured(current.provider) }
           FolderHomeContent(
             provider = current.provider,
             saved = saved,
             linkText = link.text,
             busy = link.busy,
             error = link.error,
+            searchedFor = link.searchedFor,
+            results = link.results,
+            featured = featured,
+            onRetryFeatured = { viewModel.loadFeatured(current.provider) },
             onLinkChange = { viewModel.setLinkText(current.provider, it) },
             onOpenLink = { viewModel.openLink(current.provider) },
             onOpenFolder = { onOpenFolder(current.provider.id, it.id) },
@@ -210,10 +217,6 @@ fun BrowseScreen(
           SummarySection(
             state = summary?.takeIf { it.itemKey == item.key }?.state ?: SummaryState.NotLoaded,
             onFetch = { viewModel.fetchSummary(item) },
-          )
-          Text(
-            "Downloads go to your library, where you can listen offline and pick up where you left off.",
-            style = MaterialTheme.typography.bodySmall,
           )
           quota?.let {
             Text(

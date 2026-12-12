@@ -66,6 +66,7 @@ import app.audioflix.download.MediaInstaller
 import app.audioflix.player.PlayerUiState
 import app.audioflix.preview.PreviewException
 import app.audioflix.preview.PreviewMaker
+import app.audioflix.provider.EntryNames
 import app.audioflix.provider.FolderProvider
 import app.audioflix.ui.folders.errorMessage
 import app.audioflix.ui.LocalSnackbar
@@ -190,6 +191,9 @@ class ItemDetailViewModel(private val container: AppContainer, val itemKey: Stri
 
   fun isLocal(providerId: String): Boolean = (container.providers[providerId] as? FolderProvider)?.isLocal == true
 
+  /** What the provider's folders and files are called: "podcast" and "episode" for podcasts. */
+  fun names(providerId: String): EntryNames = (container.providers[providerId] as? FolderProvider)?.names ?: EntryNames()
+
   /** Name of the service the item comes from, e.g. "Google Drive". */
   fun providerName(providerId: String): String = container.providers[providerId].displayName
 
@@ -261,7 +265,10 @@ fun ItemDetailScreen(
                 viewModel.sourceFolder(current.item.providerId, current.item.remoteId) != null
               ) {
                 DropdownMenuItem(
-                  text = { Text("Check the folder for new files") },
+                  text = {
+                    val names = viewModel.names(current.item.providerId)
+                    Text("Check the ${names.folder} for new ${names.file}s")
+                  },
                   onClick = {
                     menuOpen = false
                     viewModel.reloadFiles()
@@ -479,7 +486,7 @@ private fun Header(
 
     if (sourceFolder != null) {
       OutlinedButton(onClick = { onOpenFolder(item.providerId, sourceFolder) }) {
-        Text("Browse the folder in ${viewModel.providerName(item.providerId)}")
+        Text("Browse the ${viewModel.names(item.providerId).folder} in ${viewModel.providerName(item.providerId)}")
       }
     }
 
@@ -487,20 +494,16 @@ private fun Header(
       DownloadStatus.COMPLETED -> {}
       DownloadStatus.ONLINE -> {
         val local = viewModel.isLocal(item.providerId)
-        Text(
-          if (local) {
-            "Plays from its folder on this phone. Copy it into AudioFlix to keep it even if the folder is moved or deleted."
-          } else {
-            "Plays from ${viewModel.providerName(item.providerId)} over the internet. Download it to listen offline."
-          },
-          style = MaterialTheme.typography.bodyMedium,
-        )
         // Said as it changes, since the button pressed (or the page opening) starts it.
         Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
           when (reload) {
             ReloadState.Idle -> {}
             ReloadState.Running -> Text(
-              if (entry.tracks.isEmpty()) "Reading the files in this title…" else "Checking the folder for new files…",
+              if (entry.tracks.isEmpty()) {
+                "Reading the files in this title…"
+              } else {
+                viewModel.names(item.providerId).let { "Checking the ${it.folder} for new ${it.file}s…" }
+              },
             )
             is ReloadState.Done -> Text(
               if (reload.trackCount == 1) "Up to date: 1 track." else "Up to date: ${reload.trackCount} tracks.",
@@ -512,7 +515,6 @@ private fun Header(
           Button(onClick = viewModel::reloadFiles) { Text("Try again") }
         }
         if (!item.inLibrary) {
-          Text("Not in your library. Add it to find it there later.", style = MaterialTheme.typography.bodyMedium)
           Button(onClick = { viewModel.addToLibrary(onMessage) }) { Text("Add to library") }
         }
         if (entry.tracks.isNotEmpty()) {
@@ -563,10 +565,6 @@ private fun PreviewControls(viewModel: ItemDetailViewModel, onOpenPlayer: () -> 
     }
   }
   if (!hasPreview && state == PreviewState.Idle) {
-    Text(
-      "A trailer of about a minute, cut from the title's most dramatic moments, with effects.",
-      style = MaterialTheme.typography.bodySmall,
-    )
   }
   // Said as it changes: each step of making the preview, or why it couldn't be made.
   Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(4.dp)) {

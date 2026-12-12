@@ -177,11 +177,6 @@ private fun InstallControls(step: InstallStep, updates: UpdateManager, onLater: 
         )
       }
       if (!canInstall) {
-        Text(
-          "To install updates, Android needs your permission for AudioFlix to install apps. " +
-            "Choose Allow installs, turn on Allow from this source, then come back.",
-          style = MaterialTheme.typography.bodyLarge,
-        )
       }
       Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (canInstall) {

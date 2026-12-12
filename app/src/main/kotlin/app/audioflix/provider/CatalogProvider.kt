@@ -59,9 +59,10 @@ class DownloadStream(
 
 /**
  * One file of a title made of several (a folder of episodes, say). [relativePath] is where it goes
- * inside the title's directory, with "/" between folders.
+ * inside the title's directory, with "/" between folders. [durationMs] is its length when the
+ * source says, so it's known before the file is played; 0 when unknown.
  */
-data class RemoteFile(val id: String, val relativePath: String)
+data class RemoteFile(val id: String, val relativePath: String, val durationMs: Long = 0)
 
 /**
  * A source of audio titles: anything that can list, search and hand out a downloadable file (mp3 or

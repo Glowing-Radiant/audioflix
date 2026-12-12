@@ -24,6 +24,8 @@ import app.audioflix.shorts.ShortsEngine
 import app.audioflix.provider.audiovault.AudioVaultProvider
 import app.audioflix.provider.gdrive.GoogleDriveProvider
 import app.audioflix.provider.local.LocalFolderProvider
+import app.audioflix.provider.podcast.EpisodeChecker
+import app.audioflix.provider.podcast.PodcastProvider
 import app.audioflix.provider.web.WebFolderProvider
 import app.audioflix.net.RangedDownloader
 import app.audioflix.ui.folders.AddNotices
@@ -44,6 +46,8 @@ class AudioFlixApp : Application() {
     super.onCreate()
     container = AppContainer(this)
     container.appScope.launch { container.library.resumePending() }
+    container.episodeChecker.start()
+    container.episodeChecker.onAppOpened()
     container.updates.cleanUpDownloads()
     if (BuildConfig.CHECK_UPDATES_ON_START) container.updates.check()
   }
@@ -61,9 +65,12 @@ class AppContainer(context: Context) {
   val settings = Settings(prefs)
   val database = LibraryDatabase.create(context)
 
+  val podcasts = PodcastProvider(httpClient, apiClient, prefs)
+
   val providers = ProviderRegistry(
     listOf(
       AudioVaultProvider(httpClient, cookieJar, prefs),
+      podcasts,
       GoogleDriveProvider(httpClient, prefs),
       WebFolderProvider(httpClient, prefs),
       LocalFolderProvider(context, prefs),
@@ -78,6 +85,9 @@ class AppContainer(context: Context) {
     ChapterReader(context, httpClient),
     providers,
   )
+
+  /** Checks podcasts in the library for new episodes. */
+  val episodeChecker = EpisodeChecker(context, library, podcasts, appScope)
 
   /** Downloads titles over several connections, for providers whose faster downloads are on. */
   val mediaDownloader = RangedDownloader(httpClient, connections = 6, chunkSize = 4L shl 20)

@@ -34,24 +34,12 @@ import kotlin.math.roundToInt
 @Composable
 fun SoundSettingsPage() {
   val output by LocalContext.current.container.audioOutput.output.collectAsStateWithLifecycle()
-  Text(
-    "AudioFlix uses the setting for where the sound is going, and switches by itself when you connect " +
-      "or disconnect headphones. Playing through: ${output.label.lowercase()}.",
-    style = MaterialTheme.typography.bodyMedium,
-  )
   SoundOutput.entries.forEach { each ->
     HorizontalDivider()
     Heading(if (each == output) "${each.label}, in use" else each.label)
     SoundProfileEditor(each)
   }
   HorizontalDivider()
-  Text(
-    "On the phone speaker, every equalizer setting but Off also cuts bass below ${SPEAKER_HIGH_PASS_HZ.toInt()} hertz. " +
-      "The speaker can't play it, so cutting it keeps the sound clear when loud. " +
-      "Headphones also covers other devices you connect, such as Bluetooth speakers and car audio. " +
-      "These settings only change how AudioFlix sounds, not other apps or TalkBack.",
-    style = MaterialTheme.typography.bodySmall,
-  )
 }
 
 @Composable
@@ -68,7 +56,6 @@ private fun SoundProfileEditor(output: SoundOutput) {
     onSelect = { settings.setSound(output, profile.choose(it)) },
     modifier = Modifier.fillMaxWidth(),
   )
-  Text(profile.preset.description, style = MaterialTheme.typography.bodySmall)
 
   if (profile.preset == SoundPreset.CUSTOM) {
     EqBand.entries.forEach { band ->
@@ -87,11 +74,6 @@ private fun SoundProfileEditor(output: SoundOutput) {
     optionLabel = { it.label },
     onSelect = { settings.setSound(output, profile.copy(leveling = it)) },
     modifier = Modifier.fillMaxWidth(),
-  )
-  Text(
-    profile.leveling.description +
-      if (profile.leveling == Leveling.OFF) "" else " Quiet sounds such as dialogue come up, loud ones such as explosions come down.",
-    style = MaterialTheme.typography.bodySmall,
   )
 }
 

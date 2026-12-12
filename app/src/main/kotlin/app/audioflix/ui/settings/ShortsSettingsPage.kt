@@ -49,7 +49,6 @@ fun ShortsSettingsPage() {
     onSelect = { settings.setShorts(shorts.copy(source = it)) },
     modifier = Modifier.fillMaxWidth(),
   )
-  Text(shorts.source.description, style = MaterialTheme.typography.bodySmall)
   DropdownSelector(
     label = "Kinds of titles",
     options = ShortsKinds.entries,
@@ -74,11 +73,6 @@ fun ShortsSettingsPage() {
       onChange = { settings.setShorts(shorts.copy(avoidSpoilers = it)) },
     )
   }
-  Text(
-    "Shorts only use titles downloaded to this phone. Changes here apply to the shorts made next; " +
-      "the one playing carries on.",
-    style = MaterialTheme.typography.bodySmall,
-  )
 
   HorizontalDivider()
   Heading("Playing")
@@ -110,7 +104,7 @@ fun ShortsSettingsPage() {
   }) { Text("Forget what Shorts has learned") }
   if (forgotten) {
     Text(
-      "Forgotten. Every title has the same chance again, and earlier spots can come back.",
+      "Forgotten.",
       style = MaterialTheme.typography.bodyMedium,
       modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
     )

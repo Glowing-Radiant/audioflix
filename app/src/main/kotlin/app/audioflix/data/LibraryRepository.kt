@@ -17,21 +17,30 @@ import app.audioflix.download.NaturalOrder
 import app.audioflix.download.QuotaStatus
 import app.audioflix.provider.CatalogItem
 import app.audioflix.provider.CatalogProvider
+import app.audioflix.provider.FolderProvider
 import app.audioflix.provider.MediaKind
 import app.audioflix.provider.ProviderRegistry
 import java.io.File
 import java.io.InputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.guava.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+
+/**
+ * What checking folder titles for new files found: [newFiles] across the [titles] that had any, of
+ * [checked] titles looked at, [failed] of which couldn't be read.
+ */
+data class FolderRefresh(val newFiles: Int, val titles: List<String>, val checked: Int, val failed: Int)
 
 sealed interface DownloadResult {
   data object Queued : DownloadResult
@@ -222,6 +231,48 @@ class LibraryRepository(
     return tracks.size
   }
 
+  /**
+   * Checks [provider]'s folder titles in the library for new files: a streamed one gets them as
+   * tracks, and a downloaded one, when [downloadNew], downloads only the files it doesn't have yet.
+   */
+  suspend fun refreshFolderTitles(provider: FolderProvider, downloadNew: Boolean): FolderRefresh {
+    val titles = dao.observeAll().first().filter {
+      it.item.providerId == provider.id && provider.folderIdOf(it.item.remoteId) != null
+    }
+    var newFiles = 0
+    var failed = 0
+    val updated = mutableListOf<String>()
+    for (entry in titles) {
+      try {
+        val found = when (entry.item.status) {
+          DownloadStatus.ONLINE -> {
+            val before = entry.tracks.mapTo(HashSet()) { it.relativePath }
+            reloadStreaming(entry.item.key, provider)
+            dao.get(entry.item.key)?.tracks.orEmpty().map { it.relativePath }.distinct().count { it !in before }
+          }
+          DownloadStatus.COMPLETED -> if (downloadNew) {
+            val dir = File(entry.item.localDir)
+            val missing = provider.files(entry.item.remoteId).orEmpty().count { !File(dir, it.relativePath).exists() }
+            if (missing > 0) retry(entry.item.key)
+            missing
+          } else {
+            0
+          }
+          else -> 0
+        }
+        if (found > 0) {
+          newFiles += found
+          updated += entry.item.title
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: Exception) {
+        failed++
+      }
+    }
+    return FolderRefresh(newFiles, updated, checked = titles.size, failed = failed)
+  }
+
   /** The tracks [remoteId] streams as, and how many zips were left out. */
   private suspend fun streamTracks(itemKey: String, remoteId: String, provider: CatalogProvider): Pair<List<Track>, Int> {
     val files = provider.files(remoteId) ?: return emptyList<Track>() to 0
@@ -250,8 +301,9 @@ class LibraryRepository(
         itemKey = itemKey,
         firstIndex = tracks.size,
         relativePath = file.relativePath,
-        // Unknown for other formats until played; the player fills it in then.
-        durationMs = info?.durationMs ?: 0,
+        // What the file itself says, else what the provider says; otherwise unknown until played,
+        // and the player fills it in then.
+        durationMs = info?.durationMs?.takeIf { it > 0 } ?: file.durationMs,
         chapters = info?.chapters.orEmpty(),
         remoteFileId = file.id,
       )
