@@ -138,6 +138,7 @@ dependencies {
   implementation(libs.androidx.media3.database)
   implementation(libs.androidx.media3.inspector)
   implementation(libs.kotlinx.coroutines.guava)
+  implementation(libs.play.services.cast.framework)
 
   testImplementation(libs.junit)
   testImplementation(libs.okhttp.mockwebserver)

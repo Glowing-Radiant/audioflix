@@ -14,6 +14,7 @@ There are four sources. [AudioVault](https://audiovault.net) is the catalog: bro
 - **Download**: runs in the background with a progress notification and resumes partial files. A notification says when a download finishes or fails. Shows arrive as a zip, which the app extracts into episodes sorted in natural order (`Episode 2` comes before `Episode 10`). Movies arrive as a single mp3. There's an optional Wi-Fi-only setting.
 - **Library**: filter by movies, shows, in progress, downloads or finished. Each title shows its download state or how much you've listened.
 - **Player**: plays in the background with a media notification and lock-screen and Bluetooth controls. It has back and forward buttons, previous and next episode, and speeds from 0.75x to 2x. The skip buttons move 10 s back and 30 s forward unless you change them under Settings, Playback. It moves to the next episode on its own. A sleep timer pauses after a set time of listening or at the end of the episode, fading out first; it can start over when the screen turns on, or start by itself when the screen turns off.
+- **Casting**: plays on Google Cast TVs and speakers on the same Wi-Fi, from the Cast button on the player. The phone keeps the list, the progress and the controls, and passes the audio on to the device, so everything that plays on the phone can be cast. The equalizer and volume leveling only apply on the phone.
 - **Progress**: the playback service saves the position of every track every 5 s, on pause, on seek and on track changes. Finished tracks and titles are marked, and you can mark them played or unplayed yourself.
 - **Updates**: on start, the app checks this repository's GitHub releases. When there's a newer version it opens an update screen with the release notes of every version you're missing, then downloads the APK, checks its SHA-256 and hands it to Android's installer. The Account screen has a manual "Check for updates" button.
 - **Accessibility**: built for screen-reader users. Controls have labels, headings are marked as headings, and durations are read in words. Download progress is announced, and each episode row has a TalkBack action to mark it played or unplayed.
@@ -66,6 +67,7 @@ app/src/main/kotlin/app/audioflix/
   data/                Room database: LibraryItem (title + download state) and Track (per-file progress)
   download/            WorkManager DownloadWorker, zip extraction and track scanning
   player/              Media3 PlaybackService (owns progress saving) + PlayerConnection for the UI
+  cast/                Google Cast: device finder, session, RemotePlayer (the list, on the phone) and FileRelay (serves the audio to the device)
   update/              GitHub Releases check, APK download and verification, PackageInstaller session
   ui/                  Compose screens: Library, Browse, Item detail, Player, Account, Update
 ```

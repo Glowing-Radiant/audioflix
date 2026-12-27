@@ -320,6 +320,8 @@ class PlayerConnection(
     PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
     -> "Couldn't play this file. If it streams from Google Drive, Drive may be limiting it for now, " +
       "or it is no longer shared. Try again later, or download it."
+    // Already worded, by the cast code.
+    PlaybackException.ERROR_CODE_REMOTE_ERROR -> error.message ?: "The TV or speaker couldn't play this file."
     PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND -> "The audio file is missing from the phone. Try downloading it again."
     else -> "Couldn't play this file (${error.errorCodeName})."
   }

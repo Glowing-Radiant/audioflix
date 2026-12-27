@@ -13,10 +13,6 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DataSource
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
-import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
@@ -25,6 +21,9 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import app.audioflix.MainActivity
+import app.audioflix.cast.CastRoute
+import app.audioflix.cast.RemoteFile
+import app.audioflix.cast.RemotePlayer
 import app.audioflix.container
 import app.audioflix.data.Leveling
 import app.audioflix.shorts.ShortsWhoosh
@@ -48,11 +47,15 @@ import kotlinx.coroutines.sync.withLock
  * Background playback with a media notification. It also owns listening progress: positions are
  * written to the library while playing, on pause and on track changes, so progress is kept even
  * when the UI is gone.
+ *
+ * While casting, a [RemotePlayer] takes over the list and the session; [player] is whichever of
+ * the two is in charge.
  */
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
   private var session: MediaSession? = null
-  private lateinit var player: ExoPlayer
+  private lateinit var phonePlayer: ExoPlayer
+  private lateinit var player: Player
   private val scope = MainScope()
   private var saveLoop: Job? = null
   private val writeLock = Mutex()
@@ -82,8 +85,8 @@ class PlaybackService : MediaSessionService() {
   override fun onCreate() {
     super.onCreate()
     applySoundSettings()
-    player = ExoPlayer.Builder(this, renderersFactory())
-      .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory()))
+    phonePlayer = ExoPlayer.Builder(this, renderersFactory())
+      .setMediaSourceFactory(DefaultMediaSourceFactory(container.mediaSources))
       .setAudioAttributes(
         AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
         /* handleAudioFocus = */ true,
@@ -93,12 +96,14 @@ class PlaybackService : MediaSessionService() {
       .setSeekBackIncrementMs(container.settings.skipIntervals.value.backMs)
       .setSeekForwardIncrementMs(container.settings.skipIntervals.value.forwardMs)
       .build()
+    player = phonePlayer
     player.addListener(progressListener)
     // Skip buttons follow the setting, here and on the lock screen and headset controls.
     scope.launch {
       container.settings.skipIntervals.collect { skip ->
-        player.setSeekBackIncrementMs(skip.backMs)
-        player.setSeekForwardIncrementMs(skip.forwardMs)
+        phonePlayer.setSeekBackIncrementMs(skip.backMs)
+        phonePlayer.setSeekForwardIncrementMs(skip.forwardMs)
+        (player as? RemotePlayer)?.setSkipIntervals(skip.backMs, skip.forwardMs)
       }
     }
     scope.launch { container.settings.shorts.collect { updatePauseAtEnd() } }
@@ -118,6 +123,8 @@ class PlaybackService : MediaSessionService() {
       .setCallback(sessionCallback)
       .build()
 
+    scope.launch { container.cast.route.collect(::follow) }
+
     saveLoop = scope.launch {
       var ticks = 0
       while (isActive) {
@@ -129,6 +136,64 @@ class PlaybackService : MediaSessionService() {
   }
 
   override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
+
+  /** Hands playback over to a cast device, or back to the phone, where it was. */
+  private fun follow(route: CastRoute) {
+    val from = player
+    val output = route.output
+    if (output == null && from === phonePlayer) return
+    snapshot()
+    save()
+    val items = List(from.mediaItemCount, from::getMediaItemAt)
+    val index = from.currentMediaItemIndex
+    val position = from.currentPosition
+    val duration = from.duration
+    val ongoing = from.playbackState == Player.STATE_READY || from.playbackState == Player.STATE_BUFFERING
+    val playing = ongoing && from.playWhenReady && route.carryOn
+    val speed = from.playbackParameters
+    from.removeListener(progressListener)
+
+    val to: Player = if (output == null) {
+      phonePlayer
+    } else {
+      val skip = container.settings.skipIntervals.value
+      RemotePlayer(output, ::describe).apply { setSkipIntervals(skip.backMs, skip.forwardMs) }
+    }
+    to.playWhenReady = false
+    to.playbackParameters = speed
+    if (items.isNotEmpty()) {
+      to.setMediaItems(items, index, position)
+      (to as? RemotePlayer)?.setKnownDuration(duration)
+      to.prepare()
+    }
+    player = to
+    pausedAt = null
+    updatePauseAtEnd()
+    session?.player = to
+    to.addListener(progressListener)
+    if (from === phonePlayer) {
+      phonePlayer.stop()
+      phonePlayer.clearMediaItems()
+    } else {
+      from.release()
+    }
+    to.playWhenReady = playing
+    fadeShort()
+  }
+
+  /** What a cast device is told, and shows on its screen. */
+  private fun describe(item: MediaItem): RemoteFile {
+    val meta = item.mediaMetadata
+    val title = meta.albumTitle?.toString().orEmpty()
+    // The device plays on from one chapter to the next in the same file, so naming one would
+    // soon be wrong.
+    val track = meta.title?.toString().orEmpty().takeIf { item.clippingConfiguration == MediaItem.ClippingConfiguration.UNSET }
+    return RemoteFile(
+      uri = item.localConfiguration?.uri?.toString().orEmpty(),
+      title = track?.ifEmpty { null } ?: title,
+      subtitle = title.takeIf { track != null && it != track }.orEmpty(),
+    )
+  }
 
   /**
    * Runs the sleep timer: counts it down while it's on, pauses at the end of the episode when
@@ -217,20 +282,6 @@ class PlaybackService : MediaSessionService() {
       .build()
   }
 
-  /**
-   * Local files are read directly; streams go through a disk cache. Chapters play as separate
-   * slices of one file, and each slice reads the file's index (often megabytes, at the end of an
-   * audiobook), so without the cache every chapter would download it again.
-   */
-  private fun dataSourceFactory(): DataSource.Factory {
-    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
-    val cached = CacheDataSource.Factory()
-      .setCache(container.streamCache)
-      .setUpstreamDataSourceFactory(http)
-      .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
-    return DefaultDataSource.Factory(this, cached)
-  }
-
   override fun onDestroy() {
     unregisterReceiver(screenReceiver)
     sleepCountdown?.cancel()
@@ -238,11 +289,11 @@ class PlaybackService : MediaSessionService() {
     save()
     saveLoop?.cancel()
     whoosh.release()
-    session?.run {
-      player.release()
-      release()
-    }
+    session?.release()
     session = null
+    if (player !== phonePlayer) player.release()
+    phonePlayer.release()
+    container.cast.shutDown()
     scope.cancel()
     super.onDestroy()
   }
@@ -274,7 +325,7 @@ class PlaybackService : MediaSessionService() {
       updatePauseAtEnd()
       val short = MediaIds.shortOf(mediaItem?.mediaId) != null
       playingShort.value = short
-      if (short && player.playWhenReady && container.settings.shorts.value.whoosh) whoosh.play()
+      if (short && player === phonePlayer && player.playWhenReady && container.settings.shorts.value.whoosh) whoosh.play()
       fadeShort()
       pausedAt = null
       lastPositionMs = player.currentPosition
@@ -360,8 +411,10 @@ class PlaybackService : MediaSessionService() {
    * end of each short unless the next should play by itself.
    */
   private fun updatePauseAtEnd() {
-    player.pauseAtEndOfMediaItems = container.sleepTimer.state.value == SleepTimerState.EndOfTrack ||
+    val pause = container.sleepTimer.state.value == SleepTimerState.EndOfTrack ||
       (isShort() && !container.settings.shorts.value.autoAdvance)
+    phonePlayer.pauseAtEndOfMediaItems = pause
+    (player as? RemotePlayer)?.pauseAtEnd = pause
   }
 
   /** Goes back a little on resuming, per the auto-rewind setting, never past the track's start. */

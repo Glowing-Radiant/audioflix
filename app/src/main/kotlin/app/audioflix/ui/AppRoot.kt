@@ -126,6 +126,14 @@ fun AppRoot() {
     }
   }
 
+  // Casting starts and ends on its own time, whatever screen the user is on by then.
+  LaunchedEffect(Unit) {
+    container.cast.messages.collect { message ->
+      snackbar.currentSnackbarData?.dismiss()
+      launch { snackbar.showSnackbar(message) }
+    }
+  }
+
   // Open the update screen once for each new version found.
   val availableUpdate = updateState.available
   LaunchedEffect(availableUpdate?.latest?.version) {

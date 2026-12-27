@@ -67,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.R
+import app.audioflix.cast.CastState
 import app.audioflix.container
 import app.audioflix.data.Leveling
 import app.audioflix.data.SoundPreset
@@ -119,6 +120,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit, onOpenSoundSe
   val player = container.player
   val state by player.state.collectAsStateWithLifecycle()
   val skip by container.settings.skipIntervals.collectAsStateWithLifecycle()
+  val cast by container.cast.state.collectAsStateWithLifecycle()
 
   Scaffold(
     topBar = {
@@ -127,6 +129,7 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit, onOpenSoundSe
         navigationIcon = {
           IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back") }
         },
+        actions = { CastButton() },
       )
     },
   ) { padding ->
@@ -204,7 +207,8 @@ fun PlayerScreen(onBack: () -> Unit, onOpenItem: (String) -> Unit, onOpenSoundSe
         verticalArrangement = Arrangement.spacedBy(8.dp),
       ) {
         SpeedButton(state.speed, onSelect = player::setSpeed)
-        SoundButton(onOpenSoundSettings)
+        // The equalizer and leveling work on the phone's own sound; a cast device gets the file as it is.
+        if (cast !is CastState.Connected) SoundButton(onOpenSoundSettings)
         SleepTimerButton(noun = noun, severalTracks = state.trackCount > 1)
         state.itemKey?.let { key -> OutlinedButton(onClick = { onOpenItem(key) }) { Text("${noun.replaceFirstChar(Char::uppercase)}s and details") } }
       }

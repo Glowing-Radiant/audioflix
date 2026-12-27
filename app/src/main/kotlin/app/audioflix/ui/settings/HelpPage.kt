@@ -85,6 +85,22 @@ fun HelpPage() {
       "pausing holds it.",
   )
 
+  Topic("Casting")
+  Para(
+    "Cast, at the top of the player, plays on a TV or speaker with Google Cast on the same Wi-Fi. The first " +
+      "time, Android asks to let AudioFlix find nearby devices. To come back to the phone, choose Cast, then " +
+      "This phone.",
+  )
+  Para(
+    "Everything you can play can be cast, downloaded or streamed. The TV gets the sound from your phone, so " +
+      "keep the phone on the same Wi-Fi. Your place is kept, and the player, lock screen and headset " +
+      "controls and the volume keys control the TV.",
+  )
+  Para(
+    "Sound settings, the fades of the sleep timer and the sound between shorts only work on the phone. The " +
+      "sleep timer still pauses the TV.",
+  )
+
   Topic("Sound")
   Para(
     "AudioFlix uses the setting for where the sound is going, and switches by itself when you connect or " +

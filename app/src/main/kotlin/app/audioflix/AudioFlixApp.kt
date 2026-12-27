@@ -5,8 +5,14 @@ import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import app.audioflix.cast.CastDevices
+import app.audioflix.cast.createFileRelay
 import app.audioflix.chapters.ChapterReader
 import app.audioflix.data.LibraryDatabase
 import app.audioflix.data.LibraryRepository
@@ -115,6 +121,25 @@ class AppContainer(context: Context) {
       StandaloneDatabaseProvider(context),
     )
   }
+
+  /**
+   * Opens whatever the player plays, for the player itself and for casting. Local files are read
+   * directly; streams go through a disk cache. Chapters play as separate slices of one file, and
+   * each slice reads the file's index (often megabytes, at the end of an audiobook), so without
+   * the cache every chapter would download it again.
+   */
+  @get:OptIn(UnstableApi::class)
+  val mediaSources: DataSource.Factory by lazy {
+    val http = DefaultHttpDataSource.Factory().setAllowCrossProtocolRedirects(true)
+    val cached = CacheDataSource.Factory()
+      .setCache(streamCache)
+      .setUpstreamDataSourceFactory(http)
+      .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+    DefaultDataSource.Factory(context, cached)
+  }
+
+  /** TVs and speakers to play on. */
+  val cast by lazy { CastDevices(context, createFileRelay(context) { mediaSources }) }
 
   /** The Shorts feed: clips of about a minute from downloaded titles. */
   val shorts = ShortsEngine(context, library, settings, player, httpClient, appScope)
