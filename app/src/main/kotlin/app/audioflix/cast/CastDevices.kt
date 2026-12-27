@@ -44,6 +44,10 @@ class CastDevices(private val context: Context, private val relay: FileRelay) {
   private val _devices = MutableStateFlow<List<CastDevice>>(emptyList())
   val devices: StateFlow<List<CastDevice>> = _devices.asStateFlow()
 
+  private val _onNetwork = MutableStateFlow(true)
+  /** Whether the phone is on a network that could have devices. Only kept up while scanning. */
+  val onNetwork: StateFlow<Boolean> = _onNetwork.asStateFlow()
+
   private val _state = MutableStateFlow<CastState>(CastState.Phone)
   val state: StateFlow<CastState> = _state.asStateFlow()
 
@@ -78,7 +82,7 @@ class CastDevices(private val context: Context, private val relay: FileRelay) {
       multicast?.setReferenceCounted(false)
       runCatching { multicast?.acquire() }
       try {
-        finder.run()
+        finder.run { _onNetwork.value = it }
       } finally {
         runCatching { multicast?.release() }
       }

@@ -17,7 +17,9 @@ import java.net.URI
 import java.util.concurrent.ConcurrentHashMap
 import javax.xml.parsers.DocumentBuilderFactory
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,24 +48,43 @@ internal fun localNetworks(): List<NetworkInterface> =
  * answers. The last two ways then tell which address belongs there.
  */
 internal class CastFinder(private val seen: SeenAddresses) {
-  /** Keeps asking on every local network until cancelled. */
-  suspend fun run() = withContext(Dispatchers.IO) {
+  /** A network as it is now: after a drop it may come back as another. */
+  private data class Place(val name: String, val index: Int, val own: Inet4Address)
+
+  /**
+   * Keeps asking on every local network until cancelled, also on those that come, or come back,
+   * later on. Tells [onNetwork] whether there is any.
+   */
+  suspend fun run(onNetwork: (Boolean) -> Unit) = withContext(Dispatchers.IO) {
     coroutineScope {
-      for (net in localNetworks()) launch {
-        try {
-          searchOn(net)
-        } catch (e: IOException) {
-          // This network can't be searched (or went away); the others still can.
-          Log.w(TAG, "Can't search ${net.name}", e)
+      val searches = HashMap<Place, Job>()
+      while (isActive) {
+        val places = HashMap<Place, NetworkInterface>()
+        for (net in localNetworks()) {
+          val own = net.inetAddresses.asSequence().filterIsInstance<Inet4Address>().firstOrNull() ?: continue
+          places[Place(net.name, net.index, own)] = net
         }
+        onNetwork(places.isNotEmpty())
+        for (gone in searches.keys - places.keys) searches.remove(gone)?.cancel()
+        for ((place, net) in places) {
+          if (searches[place]?.isActive == true) continue
+          searches[place] = launch {
+            try {
+              searchOn(net, place.own)
+            } catch (e: IOException) {
+              // Tried again on the next round, if the network is still there.
+              Log.w(TAG, "Can't search ${net.name}", e)
+            }
+          }
+        }
+        delay(NETWORK_CHECK_MS)
       }
     }
   }
 
-  private suspend fun searchOn(net: NetworkInterface) = coroutineScope {
-    val addresses = net.inetAddresses.toList()
-    val own = addresses.firstOrNull { it is Inet4Address } ?: return@coroutineScope
-    val groups = listOfNotNull(Mdns.GROUP_V4, Mdns.GROUP_V6.takeIf { addresses.any { it is Inet6Address } })
+  private suspend fun searchOn(net: NetworkInterface, own: Inet4Address) = coroutineScope {
+    val speaksV6 = net.inetAddresses.asSequence().any { it is Inet6Address }
+    val groups = listOfNotNull(Mdns.GROUP_V4, Mdns.GROUP_V6.takeIf { speaksV6 })
       .map { InetSocketAddress(InetAddress.getByName(it), Mdns.PORT) }
     // Not on the mDNS port: that is what makes devices answer straight to this socket.
     MulticastSocket(0).use { ask ->
@@ -147,6 +168,7 @@ internal class CastFinder(private val seen: SeenAddresses) {
   private companion object {
     const val TAG = "CastFinder"
     const val PATIENCE_MS = 4_000
+    const val NETWORK_CHECK_MS = 2_000L
   }
 }
 

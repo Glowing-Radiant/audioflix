@@ -9,6 +9,9 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+### Fixed
+- Casting: when the phone loses Wi-Fi, the list of devices says so, and finds TVs and speakers again once Wi-Fi is back.
+
 ## [0.15.0] - 2026-12-27
 
 ### Added

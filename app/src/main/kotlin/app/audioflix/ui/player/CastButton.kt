@@ -111,13 +111,15 @@ private fun CastDialog(onClose: () -> Unit) {
   val cast = LocalContext.current.container.cast
   val devices by cast.devices.collectAsStateWithLifecycle()
   val state by cast.state.collectAsStateWithLifecycle()
+  val onNetwork by cast.onNetwork.collectAsStateWithLifecycle()
   var searchedAWhile by remember { mutableStateOf(false) }
 
   DisposableEffect(Unit) {
     cast.startScan()
     onDispose { cast.stopScan() }
   }
-  LaunchedEffect(Unit) {
+  LaunchedEffect(onNetwork) {
+    searchedAWhile = false
     delay(SEARCH_MS)
     searchedAWhile = true
   }
@@ -141,7 +143,11 @@ private fun CastDialog(onClose: () -> Unit) {
         }
         if (devices.isEmpty()) {
           Text(
-            if (searchedAWhile) "No TVs or speakers found yet" else "Searching for TVs and speakers",
+            when {
+              !onNetwork -> "This phone isn't on Wi-Fi"
+              searchedAWhile -> "No TVs or speakers found yet"
+              else -> "Searching for TVs and speakers"
+            },
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite },
           )
