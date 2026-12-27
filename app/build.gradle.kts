@@ -139,6 +139,10 @@ dependencies {
   implementation(libs.androidx.media3.inspector)
   implementation(libs.kotlinx.coroutines.guava)
   implementation(libs.play.services.cast.framework)
+  constraints {
+    // Cast brings in a Fragment too old for permission requests, which release builds refuse.
+    implementation(libs.androidx.fragment)
+  }
 
   testImplementation(libs.junit)
   testImplementation(libs.okhttp.mockwebserver)

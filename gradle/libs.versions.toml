@@ -18,6 +18,7 @@ okhttp = "4.12.0"
 jsoup = "1.21.2"
 materialIcons = "1.7.8"
 playServicesCast = "22.3.1"
+androidxFragment = "1.8.9"
 
 [libraries]
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }
@@ -49,6 +50,7 @@ kotlinx-coroutines-guava = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-
 okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
 okhttp-mockwebserver = { module = "com.squareup.okhttp3:mockwebserver", version.ref = "okhttp" }
 jsoup = { module = "org.jsoup:jsoup", version.ref = "jsoup" }
+androidx-fragment = { module = "androidx.fragment:fragment", version.ref = "androidxFragment" }
 play-services-cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "playServicesCast" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
