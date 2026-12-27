@@ -9,6 +9,8 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-12-27
+
 ### Added
 - Casting to TVs and speakers with Google Cast. Choose Cast at the top of the player, then the device; choose This phone to come back. Downloaded and streamed titles, chapters, previews and shorts can all be cast. Your place is kept, and speed, skipping, the sleep timer, the lock screen controls and the volume keys work on the TV. The equalizer and volume leveling only work on the phone. The first time, Android 17 asks to let AudioFlix find nearby devices.
 
