@@ -1,6 +1,7 @@
 package app.audioflix.cast
 
 import java.io.FileNotFoundException
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
@@ -89,7 +90,11 @@ class FileRelayTest {
     relay.stop(first.address)
     assertEquals("stopping the old one leaves the new one", 200, get(second.address).responseCode)
     relay.stop(second.address)
-    assertThrows(java.io.IOException::class.java) { get(second.address).responseCode }
+    // On Linux a closing port may take one more connection for a moment. That mustn't get the file.
+    fun afterwards() = try { get(second.address).responseCode } catch (_: IOException) { null }
+    val replies = generateSequence { afterwards() }.take(100).onEach { Thread.sleep(10) }.toList()
+    assertEquals("nothing is served any more", emptyList<Int>(), replies.filter { it != 404 })
+    assertNull("the port closes", afterwards())
   }
 
   @Test fun `a missing file is reported at once`() {
