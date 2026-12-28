@@ -9,6 +9,8 @@ the code changed. `scripts/release.sh` turns Unreleased into the new version's s
 
 ## [Unreleased]
 
+## [0.15.2] - 2026-12-29
+
 ### Changed
 - AudioVault's Featured page is kept on the phone and refreshed about once a day, instead of every time AudioFlix opens. It shows faster, also works without internet, and puts less load on AudioVault.
 
