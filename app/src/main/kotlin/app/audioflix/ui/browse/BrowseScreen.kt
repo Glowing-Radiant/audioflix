@@ -58,6 +58,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.audioflix.data.DownloadStatus
 import app.audioflix.data.LibraryItemWithTracks
@@ -261,6 +263,8 @@ private fun HomeContent(
   library: Map<String, LibraryItemWithTracks>,
   actions: RowActions,
 ) {
+  // Also on coming back to the app, which can stay open in the background for days.
+  LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.loadHome() }
   val home by viewModel.home.collectAsStateWithLifecycle()
   when {
     home.loading && home.sections.isEmpty() -> Loading()

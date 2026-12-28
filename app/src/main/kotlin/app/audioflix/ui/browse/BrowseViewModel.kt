@@ -180,7 +180,7 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
   fun selectTab(tab: BrowseTab) {
     _tab.value = tab
     when (tab) {
-      BrowseTab.HOME -> if (_home.value.sections.isEmpty() && !_home.value.loading) loadHome()
+      BrowseTab.HOME -> Unit // Loads as it shows.
       BrowseTab.MOVIES -> ensureLoaded(MediaKind.MOVIE)
       BrowseTab.SHOWS -> ensureLoaded(MediaKind.SHOW)
     }
@@ -265,15 +265,20 @@ class BrowseViewModel(private val container: AppContainer) : ViewModel() {
 
   fun removeSavedFolder(provider: FolderProvider, folder: SavedFolder) = provider.removeFolder(folder.id)
 
+  /**
+   * Loads the landing page. The provider keeps it for a while, so this is cheap when nothing
+   * changed; sections already shown stay up while new ones load, and if that fails.
+   */
   fun loadHome() {
+    if (_home.value.loading) return
     _home.update { it.copy(loading = true, error = null) }
     viewModelScope.launch {
-      _home.value = try {
-        HomeState(sections = provider.home())
+      try {
+        _home.value = HomeState(sections = provider.home())
       } catch (e: CancellationException) {
         throw e
       } catch (e: Exception) {
-        HomeState(error = e.message ?: "Couldn't load ${provider.displayName}")
+        _home.update { it.copy(loading = false, error = e.message ?: "Couldn't load ${provider.displayName}") }
       }
     }
   }

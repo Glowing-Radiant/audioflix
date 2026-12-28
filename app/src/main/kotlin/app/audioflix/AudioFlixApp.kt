@@ -75,7 +75,7 @@ class AppContainer(context: Context) {
 
   val providers = ProviderRegistry(
     listOf(
-      AudioVaultProvider(httpClient, cookieJar, prefs),
+      AudioVaultProvider(httpClient, cookieJar, prefs, context.cacheDir),
       podcasts,
       GoogleDriveProvider(httpClient, prefs),
       WebFolderProvider(httpClient, prefs),

@@ -1,6 +1,7 @@
 package app.audioflix.provider.audiovault
 
 import android.content.SharedPreferences
+import app.audioflix.net.PageCache
 import app.audioflix.net.PersistentCookieJar
 import app.audioflix.net.contentRangeStart
 import app.audioflix.net.contentRangeTotal
@@ -13,6 +14,7 @@ import app.audioflix.provider.DownloadStream
 import app.audioflix.provider.LoginResult
 import app.audioflix.provider.MediaKind
 import app.audioflix.provider.ProviderLink
+import java.io.File
 import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +38,7 @@ class AudioVaultProvider(
   private val client: OkHttpClient,
   private val cookieJar: PersistentCookieJar,
   private val prefs: SharedPreferences,
+  cacheDir: File,
 ) : CatalogProvider {
 
   override val id = ID
@@ -69,8 +72,14 @@ class AudioVaultProvider(
   private val _account = MutableStateFlow(prefs.getString(KEY_ACCOUNT, null))
   override val account: StateFlow<String?> = _account.asStateFlow()
 
+  private val homePage = PageCache(File(cacheDir, "pages/audiovault-home.html"), HOME_MAX_AGE_MS)
+
+  /** From the copy on the phone; the site is asked for a new page once a day. */
   override suspend fun home(): List<CatalogSection> = withContext(Dispatchers.IO) {
-    AudioVaultParser.parseHome(fetchHtml(BASE_URL))
+    homePage.get(
+      fetch = { fetchHtml(BASE_URL) },
+      parse = { html -> AudioVaultParser.parseHome(html).ifEmpty { null } },
+    ).orEmpty()
   }
 
   override suspend fun browse(kind: MediaKind, page: Int): CatalogPage = withContext(Dispatchers.IO) {
@@ -190,5 +199,6 @@ class AudioVaultProvider(
     private const val HOST = "audiovault.net"
     private const val BASE_URL = "https://$HOST"
     private const val KEY_ACCOUNT = "audiovault.account"
+    private const val HOME_MAX_AGE_MS = 24 * 60 * 60 * 1000L
   }
 }

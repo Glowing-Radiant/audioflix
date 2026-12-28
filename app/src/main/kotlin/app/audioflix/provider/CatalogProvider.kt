@@ -114,7 +114,10 @@ interface CatalogProvider {
   /** Signed-in account name (e.g. email), or null when signed out. */
   val account: StateFlow<String?>
 
-  /** Curated sections for the provider's landing page (featured, recently added, ...). */
+  /**
+   * Curated sections for the provider's landing page (featured, recently added, ...). Asked for
+   * each time the page shows, so the provider keeps them for a while instead of requesting them anew.
+   */
   suspend fun home(): List<CatalogSection> = emptyList()
 
   /** [page] is 1-based. */
